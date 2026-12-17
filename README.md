@@ -1,33 +1,76 @@
 # Fearless Planner
 
-A series-level draft planner for League of Legends coaching staff, built for the
-Cloud9 x JetBrains "Sky's The Limit" Hackathon 2026 (Category 2: LoL Macro Scouting & Draft Management).
+**Plan the whole series, not just the next draft.**
 
-Under Fearless Draft, champions picked earlier in a series are locked for later games, so a
-coach has to plan picks across the whole best-of-3 or best-of-5, not one game at a time.
-Fearless Planner tracks the series, enforces the rules, and (coming next) recommends which
-champions to use now and which to save, based on a win-probability model trained on pro match data.
+Fearless Planner is a draft planning tool for League of Legends coaching staff playing under
+Fearless Draft rules. Built for the Cloud9 x JetBrains "Sky's The Limit" Hackathon 2026,
+Category 2: LoL Macro Scouting & Draft Management.
 
-## Status
+> Status: early development. The rules engine, API and delivery pipeline work; the models,
+> planner and web UI are in progress. See [TODO.md](TODO.md).
 
-- [x] Fearless Draft rules engine (hard, soft and off modes), fully tested
-- [x] HTTP API
-- [x] Docker image and CI
-- [ ] GRID data ingestion
-- [ ] Draft win-probability model
-- [ ] Series planner (search over the remaining games)
-- [ ] Coach-facing web UI
-- [ ] LLM explanations of recommendations
+## The problem
 
-## Run it
+In Fearless Draft, a champion picked in one game of a series can't be picked again later in that
+series. That changes draft prep from "what's our best draft this game?" to "how do we spend our
+champion pool across up to five games?"
 
-Requires [uv](https://docs.astral.sh/uv/).
+- Pick your best champion in game 1 and you may not have it when the series is on the line.
+- Save it too long and you may lose the series before you get to use it.
+- The opponent faces the same trade-off, and their remaining pool shrinks every game.
+
+Coaches track this today in spreadsheets, by hand, between games and under time pressure.
+
+## What Fearless Planner does
+
+| Feature | Status |
+|---|---|
+| Tracks a best-of-1/3/5 series and enforces Fearless rules (hard, soft or off) | Done |
+| Shows which champions are locked for each team at any point | Done |
+| HTTP API for the full series lifecycle | Done |
+| Win-probability model for drafts, trained on pro match data | Planned |
+| Opponent pick model, from their pools and tendencies | Planned |
+| **Series planner:** which champions to use now and which to save, with the cost of each | Planned |
+| Plain-language explanations of each recommendation | Planned |
+| Coach-facing web UI: series board, live draft board, opponent scouting | Planned |
+
+## How it works
+
+```mermaid
+flowchart LR
+    D[Pro match data<br/>GRID] --> P[Data + features]
+    P --> M[Trained models<br/>win + opponent pick]
+    M --> S[Series planner]
+    R[Fearless rules engine] --> S
+    S --> E[Explanations]
+    E --> U[Coach UI]
+```
+
+1. **Data:** professional matches are loaded, validated and turned into features: champion
+   strength per patch, team and player pools, synergies and counters, team strength.
+2. **Models:** a win-probability model scores drafts; a pick model predicts what the opponent
+   will do. Both are evaluated on the most recent games only, and judged on calibration,
+   because coaches act on the probabilities.
+3. **Planner:** for each legal candidate, the planner estimates the win-probability gain now and
+   the cost of losing that champion in the remaining games, by simulating them.
+4. **Explanation:** a language model turns the planner's numbers into a short explanation. It
+   can't change the ranking or add facts.
+
+Full design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Quick start
+
+Requirements: Python 3.12+ and [uv](https://docs.astral.sh/uv/). Docker is optional.
 
 ```bash
+git clone git@github.com:ferr444n/cloud9-fearless-planner.git
+cd cloud9-fearless-planner
 uv sync
-uv run pytest
-uv run uvicorn fearless.api:app --reload   # http://localhost:8000/docs
+uv run pytest -q
+uv run uvicorn fearless.api:app --reload
 ```
+
+Open http://localhost:8000/docs for the interactive API docs.
 
 With Docker:
 
@@ -35,9 +78,101 @@ With Docker:
 docker compose up --build
 ```
 
-## JetBrains tools used
+## Using the API
 
-To be filled in as we go: which IDE, Junie or Air did what. See [AI_SHOWCASE.md](AI_SHOWCASE.md).
+Create a best-of-5 series under hard Fearless rules:
+
+```bash
+curl -s -X POST localhost:8000/series \
+  -H 'content-type: application/json' \
+  -d '{"team_a": "C9", "team_b": "TL", "best_of": 5, "mode": "hard"}'
+```
+
+Then, with the returned `id`:
+
+```bash
+# Start game 1 with C9 on blue side
+curl -s -X POST localhost:8000/series/$ID/games -d '{"blue_team": "C9"}' -H 'content-type: application/json'
+
+# Each call makes the next ban or pick in draft order. null skips a ban.
+curl -s -X POST localhost:8000/series/$ID/actions -d '{"champion": "Azir"}' -H 'content-type: application/json'
+
+# After the draft, record the winner
+curl -s -X POST localhost:8000/series/$ID/result -d '{"winner": "C9"}' -H 'content-type: application/json'
+```
+
+Every response returns the full series state: score, games, whose turn is next, and the
+champions locked for each team. Illegal actions return `422` with the reason.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/health` | Health check |
+| POST | `/series` | Create a series |
+| GET | `/series/{id}` | Series state |
+| POST | `/series/{id}/games` | Start the next game, choosing the blue-side team |
+| POST | `/series/{id}/actions` | Next ban or pick |
+| POST | `/series/{id}/result` | Record the game winner |
+
+### Fearless modes
+
+| Mode | Rule |
+|---|---|
+| `hard` | A champion picked in an earlier game is unavailable to both teams |
+| `soft` | A champion picked in an earlier game is unavailable to the team that picked it |
+| `off` | Standard tournament draft, nothing carries over |
+
+Bans never carry over between games. Teams are tracked by name, so the rules hold when teams
+swap sides.
+
+## Project layout
+
+```
+src/fearless/
+  draft.py        Fearless rules engine (immutable series state)
+  api.py          FastAPI app
+  ingest/         Data loading and validation           (planned)
+  features/       Feature pipeline                      (planned)
+  models/         Win and pick models, training, eval   (planned)
+  planner/        Series planner                        (planned)
+  explain/        LLM explanation layer                 (planned)
+web/              Coach web UI                          (planned)
+infra/            Terraform and deployment              (planned)
+tests/            Tests
+docs/             Architecture
+data/             Local data, not committed
+```
+
+## Development
+
+```bash
+uv run pytest -q                                   # tests
+uv run ruff check . && uv run ruff format --check . # lint
+```
+
+Every push and pull request runs CI on GitHub Actions: lint, tests, Docker build and a
+container smoke test.
+
+Project docs:
+- [TODO.md](TODO.md): plan and progress
+- [DEVLOG.md](DEVLOG.md): history and decisions
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): design
+
+## Built with JetBrains tools
+
+| Tool | What we used it for |
+|---|---|
+| PyCharm | _to fill in_ |
+| DataGrip | _to fill in_ |
+| WebStorm | _to fill in_ |
+| Junie / JetBrains Air | _to fill in_ |
+
+The full story of how AI agents helped us build this is in [AI_SHOWCASE.md](AI_SHOWCASE.md).
+
+## Data
+
+Match data comes from GRID's official esports data, provided for the hackathon. It isn't
+included in this repository. Fearless Planner is not endorsed by Riot Games and follows
+[Riot's developer policies](https://developer.riotgames.com/policies/general).
 
 ## License
 
