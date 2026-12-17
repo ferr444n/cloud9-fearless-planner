@@ -1,0 +1,147 @@
+# Architecture
+
+Fearless Planner turns professional match data into draft recommendations that account for the
+whole series, not just the current game. This document describes the target design. Parts that
+exist today are marked **(built)**; the rest is planned and tracked in [TODO.md](../TODO.md).
+
+## Pipeline overview
+
+```mermaid
+flowchart LR
+    subgraph Sources
+        GRID[GRID esports data<br/>LoL series + events]
+        EXT[Other licensed data<br/>optional]
+    end
+
+    subgraph Offline["Offline pipeline (batch)"]
+        ING[1. Ingestion<br/>normalise + validate]
+        DB[(Postgres<br/>match warehouse)]
+        FEAT[2. Feature pipeline<br/>pools, synergy, tendencies]
+        TRAIN[3. Training<br/>win model + pick model]
+        EVAL{Eval gate<br/>beats current?}
+        REG[(MLflow<br/>runs + model registry)]
+    end
+
+    subgraph Online["Online (serving)"]
+        ENGINE[Fearless rules engine<br/>built]
+        PLAN[4. Series planner<br/>search over remaining games]
+        EXPL[5. Explanation layer<br/>LLM, facts only]
+        API[6. FastAPI<br/>built]
+        WEB[7. Coach web UI]
+    end
+
+    GRID --> ING
+    EXT --> ING
+    ING --> DB --> FEAT --> TRAIN --> EVAL
+    EVAL -- yes --> REG
+    EVAL -- no --> TRAIN
+    REG --> PLAN
+    DB --> PLAN
+    ENGINE --> PLAN --> EXPL --> API
+    ENGINE --> API
+    API <--> WEB
+```
+
+## Components
+
+### 1. Ingestion (`src/fearless/ingest/`)
+- Reads raw GRID files from `data/raw/` (never committed: the data is licensed).
+- Normalises them into tables: `teams`, `players`, `series`, `games`, `draft_actions`,
+  `participants` (player, champion, role, side), and later `game_events` for macro scouting.
+- Idempotent: keyed by GRID ids, so re-running it never duplicates rows.
+- Validates every game against the rules engine: 20 draft steps, no duplicate champions, and
+  Fearless locks respected. Games that fail are logged and skipped, not silently loaded.
+- Local exploration can use DuckDB directly on the files; the served stack uses Postgres.
+
+### 2. Feature pipeline (`src/fearless/features/`)
+- **Champion strength per patch:** pick, ban and win rates with smoothing for small samples.
+- **Team and player pools:** what each team and player plays, weighted towards recent games.
+- **Synergy and counters:** pairwise win-rate lift for same-team and opposite-team champions.
+- **Team strength:** Elo-style rating, so the model separates "good draft" from "good team".
+- **Opponent tendencies:** first-pick priorities, ban targets, and what they save for later games.
+- Every feature is computed **as of** the game date (only earlier games are used), to avoid leakage.
+
+### 3. Training (`src/fearless/models/`)
+Two models:
+
+- **Win model:** P(blue wins | both drafts, team strength, patch).
+  - Baseline: logistic regression on champion one-hots per side + Elo difference.
+  - Next: gradient-boosted trees (LightGBM) with synergy and counter features.
+  - Stretch: small transformer over the ordered draft sequence.
+- **Pick model:** P(next pick or ban | draft state, team pool). Used to simulate the opponent.
+
+Evaluation rules:
+- **Time-based split:** train on older games, test on the newest ones (never random splits).
+- Metrics: log loss, Brier score and calibration curve first; accuracy only as a sanity check.
+  A coach tool needs honest probabilities more than a high hit rate.
+- Every run is tracked in MLflow (params, metrics, artifacts).
+- **Eval gate in CI:** a new model is promoted only if it is not worse than the current one on the
+  holdout set.
+
+Expectation: pro data is small (thousands of games, not millions), so simple, well-calibrated
+models will likely beat deep ones. The transformer is a learning exercise, not a requirement.
+
+### 4. Series planner (`src/fearless/planner/`)
+Answers "what should we pick now, and what should we save?"
+
+- Input: current series state from the rules engine + both teams' pools + the models.
+- For the current game: score each legal candidate with the win model, using the pick model to
+  anticipate the opponent's replies (shallow beam search).
+- For the series: Monte Carlo rollouts of the remaining games under Fearless locks. The **cost of
+  using a champion now** is the expected drop in our win probability in later games without it.
+- Output: top-k candidates, each with win-probability impact now, impact on later games, and the
+  numbers behind it.
+
+### 5. Explanation layer (`src/fearless/explain/`)
+- Turns the planner's structured output into a short explanation for coaches.
+- The LLM only explains: it receives the computed numbers and may not introduce new facts or change
+  the ranking. Responses are cached by input hash.
+- Optional at runtime: the tool must work without it.
+
+### 6. API (`src/fearless/api.py`) **(built)**
+- FastAPI. Today: series lifecycle (create, start game, pick/ban, record result) with Fearless
+  validation, in-memory storage.
+- Next: `GET /series/{id}/recommendations`, team pool and scouting endpoints, Postgres storage.
+
+### 7. Coach web UI (`web/`)
+- Series board (score, games, locked champions per team).
+- Live draft board for the current game with the recommendation panel.
+- Opponent scouting page (pools, tendencies, what they have left).
+
+### Fearless rules engine (`src/fearless/draft.py`) **(built)**
+- Immutable state: every action returns a new `Series`, so the planner can explore branches
+  without copying or undoing.
+- Teams are tracked by name, not side, because sides change between games.
+- Modes: `hard` (picks lock for both teams), `soft` (picks lock for the team that made them),
+  `off`. Bans never carry over.
+
+## Infrastructure and delivery
+
+```mermaid
+flowchart LR
+    DEV[Developer<br/>JetBrains IDE + Junie/Air] -->|push| GH[GitHub]
+    GH --> CI[GitHub Actions<br/>lint, test, build, smoke]
+    CI -->|later| GATE[Model eval gate]
+    CI -->|main| IMG[Container images]
+    IMG --> VM[Cloud VM<br/>Docker Compose + Caddy TLS]
+    TF[Terraform] -->|provisions| VM
+    VM --> OBS[Logs + metrics]
+```
+
+- **Local:** `docker compose up` runs the whole stack. Target services: `api`, `web`, `postgres`,
+  `mlflow`.
+- **CI (built):** ruff lint and format check, pytest, Docker build, container smoke test.
+- **Deployment (planned):** one small cloud VM provisioned with Terraform, running Docker Compose
+  behind Caddy for HTTPS. The hackathon requires a public demo link.
+- **Observability (planned):** structured JSON logs, request latency and recommendation timing.
+
+## Key decisions
+
+| Decision | Why |
+|---|---|
+| Immutable rules engine | The planner explores thousands of branches; immutability makes that safe and simple. |
+| Time-based evaluation split | Random splits leak future meta into training and overstate accuracy. |
+| Calibration over accuracy | Coaches act on the probabilities, so they must be honest. |
+| LLM explains, never decides | Recommendations stay reproducible and testable; the LLM cannot invent stats. |
+| Postgres for serving, DuckDB for exploration | Fast local analysis without running a server; a real database for the deployed app. |
+| Single VM, not Kubernetes | Right size for a hackathon demo; the same images could move to Kubernetes later. |

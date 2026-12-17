@@ -1,0 +1,63 @@
+# TODO
+
+Deadline: **Jan 12, 2027, 11:00 Pacific (20:00 Spain)**. Target: submit on **Jan 11**.
+Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). History: [DEVLOG.md](DEVLOG.md).
+
+## Admin
+- [x] Register on Devpost (Dec 17)
+- [ ] Receive JetBrains codes by email (up to 5 business days; ask in Discord or email support@devpost.com if nothing by Dec 26)
+- [ ] Redeem All Products Pack code first, then AI Ultimate (jetbrains.com/store/redeem)
+- [ ] Join the Cloud9 Discord
+- [ ] Read the **Submission Specifics** tab (blueprints, required output for Category 2)
+- [ ] Download the GRID data into `data/raw/`
+- [ ] Add teammates to the Devpost project
+- [ ] Get MACHINE AGE overview and rules (starts Jan 1)
+
+## Phase 0: setup (Dec 17–19)
+- [x] Fearless Draft rules engine + tests
+- [x] API skeleton
+- [x] Dockerfile, docker-compose, GitHub Actions CI
+- [x] MIT license, README, AI_SHOWCASE.md, public repo
+- [ ] Confirm CI passes on GitHub (repo is SHA-256: check that checkout works)
+- [ ] Confirm the MIT license shows in the repo's About section
+- [ ] Open the project in PyCharm; commit `.idea/` (minus workspace files)
+- [ ] Start logging Junie/Air usage in AI_SHOWCASE.md
+
+## Phase 1: data and baseline (Dec 20–23)
+- [ ] Explore GRID data (DataGrip / notebook): what fields, how many games, which leagues and patches
+- [ ] Decide: is the data enough to train on? If not, find other properly licensed data
+- [ ] Ingestion into Postgres with validation against the rules engine
+- [ ] Add `postgres` and `mlflow` to docker-compose
+- [ ] Feature pipeline v1: champion stats per patch, team pools, Elo
+- [ ] Win model baseline (logistic regression), time-based split, log loss + calibration
+- [ ] MLflow tracking for every run
+
+## Holiday buffer (Dec 24–26)
+
+## Phase 2: core product (Dec 27 – Jan 2)
+- [ ] Win model v2 (LightGBM + synergy/counter features)
+- [ ] Pick model (opponent simulation)
+- [ ] Series planner: current-game scoring + Monte Carlo over remaining games
+- [ ] `GET /series/{id}/recommendations`
+- [ ] Move API storage from memory to Postgres
+- [ ] Web UI v1: series board + draft board + recommendation panel
+
+## Phase 3: polish and deploy (Jan 3–7)
+- [ ] Opponent scouting page
+- [ ] LLM explanations (optional at runtime, cached)
+- [ ] Terraform + VM + Caddy deployment; public demo URL
+- [ ] Model eval gate in CI
+- [ ] Logs and basic metrics
+- [ ] Stretch: transformer draft model
+
+## Phase 4: submission (Jan 8–11)
+- [ ] Feature freeze (Jan 8)
+- [ ] End-to-end test of the deployed demo
+- [ ] Record demo video (< 3 min, public on YouTube, no copyrighted music)
+- [ ] Text description: features + which JetBrains tool did what
+- [ ] Methodology write-up
+- [ ] Finish AI_SHOWCASE.md (bonus prize)
+- [ ] Submit on Devpost, Category 2 (Jan 11)
+
+## Later
+- [ ] MACHINE AGE hackathon (Jan 1 – Mar 31): plan once rules are in
