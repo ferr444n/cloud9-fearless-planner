@@ -1,0 +1,7 @@
+.venv
+.git
+.idea
+data
+models
+mlruns
+**/__pycache__

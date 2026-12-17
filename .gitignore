@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+
+# Data and models: large, and GRID data is licensed (do not commit it)
+data/*
+!data/.gitkeep
+models/
+mlruns/
+
+# JetBrains: commit .idea/.junie/.air as evidence for judging,
+# but keep personal workspace state out
+.idea/workspace.xml
+.idea/usage.statistics.xml
+.idea/shelf/
+
+.env

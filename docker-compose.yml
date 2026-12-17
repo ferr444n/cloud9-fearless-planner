@@ -1,0 +1,7 @@
+services:
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+  # Coming next: postgres (match data + features), mlflow (experiment tracking), web (coach UI)
