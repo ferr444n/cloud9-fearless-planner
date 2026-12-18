@@ -9,8 +9,8 @@ Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). History: [DEVLOG.md]
 - [ ] Redeem All Products Pack code first, then AI Ultimate (jetbrains.com/store/redeem)
 - [ ] Join the Cloud9 Discord
 - [ ] Read the **Submission Specifics** tab (blueprints, required output for Category 2)
-- [ ] Turn on the training/retention opt-out in every AI tool that will see the data (Claude, Junie/Air): required by the data license
-- [ ] Clone the LoL data next to the project: `~/stl-hackathon-2026-grid-starter` (sparse checkout `lol`, about 380 MB)
+- [x] Training/retention opt-out confirmed for Claude (required by the data license)
+- [x] Clone the LoL data next to the project: `~/stl-hackathon-2026-grid-starter` (sparse `lol` + `meta`)
 - [ ] Ask organizers in Discord: may the public demo server hold derived stats/model built from the data?
 - [ ] Add teammates to the Devpost project
 - [ ] Get MACHINE AGE overview and rules (starts Jan 1)
@@ -21,14 +21,18 @@ Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). History: [DEVLOG.md]
 - [x] Dockerfile, docker-compose, GitHub Actions CI
 - [x] MIT license, README, AI_SHOWCASE.md, public repo
 - [x] CI checkout fixed for SHA-256 (plain git instead of actions/checkout)
-- [ ] Confirm CI passes on GitHub
+- [x] Confirm CI passes on GitHub
 - [ ] Confirm the MIT license shows in the repo's About section
 - [ ] Open the project in PyCharm; commit `.idea/` (minus workspace files)
 - [ ] Start logging Junie/Air usage in AI_SHOWCASE.md
 
 ## Phase 1: data and baseline (Dec 20–23)
-- [ ] Explore GRID data (DataGrip / notebook): what fields, how many games, which leagues and patches
-- [ ] Decide: is the data enough to train on? If not, find other properly licensed data
+- [x] Explore GRID data: fields, size, leagues, patches; validate drafts across the corpus (see DEVLOG Dec 18)
+- [x] Decide on training data: GRID only (1,741 games); pick model is the main ML piece
+- [x] Engine: decouple draft order from side (First Selection, 2026): `first_pick_team` separate from `blue_team`
+- [x] Replay every real series through the engine: 1,732 games, no violations (`scripts/explore/replay.py`)
+- [ ] Ingestion: drafts from feeds, apply `!` reversals, insert skipped bans, skip invalid/odd games, validate every game with the engine
+- [ ] Opt-out of training/retention in Junie/Air settings before they see the data
 - [ ] Ingestion into Postgres with validation against the rules engine
 - [ ] Add `postgres` and `mlflow` to docker-compose
 - [ ] Feature pipeline v1: champion stats per patch, team pools, Elo
@@ -41,6 +45,7 @@ Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). History: [DEVLOG.md]
 - [ ] Win model v2 (LightGBM + synergy/counter features)
 - [ ] Pick model (opponent simulation)
 - [ ] Series planner: current-game scoring + Monte Carlo over remaining games
+- [ ] Planner: First Selection advice (side vs. first pick) for the team with priority
 - [ ] `GET /series/{id}/recommendations`
 - [ ] Move API storage from memory to Postgres
 - [ ] Web UI v1: series board + draft board + recommendation panel

@@ -10,6 +10,12 @@ with optional Fearless restrictions carried between games:
 Bans never carry over between games. Teams are tracked by name, not by side,
 because sides can change from game to game.
 
+Draft order and side are independent. Before 2026 the blue side always drafted first.
+Since the 2026 First Selection rule, the team with priority chooses either its side or
+to draft first, and the other team gets the remaining choice, so the red side can draft
+first. The draft order is therefore defined by draft slot (first or second drafter),
+and each game records which team holds the first slot.
+
 All state objects are immutable: every action returns a new state, which makes the
 engine safe to use from search code (the planner explores many branches).
 """
@@ -25,6 +31,13 @@ class Side(StrEnum):
     RED = "red"
 
 
+class DraftSlot(StrEnum):
+    """Position in the draft order, independent of the side played."""
+
+    FIRST = "first"
+    SECOND = "second"
+
+
 class ActionType(StrEnum):
     BAN = "ban"
     PICK = "pick"
@@ -36,32 +49,32 @@ class FearlessMode(StrEnum):
     OFF = "off"
 
 
-# Standard professional tournament draft: 20 steps.
-DRAFT_ORDER: tuple[tuple[Side, ActionType], ...] = (
+# Standard professional tournament draft: 20 steps, by draft slot.
+DRAFT_ORDER: tuple[tuple[DraftSlot, ActionType], ...] = (
     # Ban phase 1
-    (Side.BLUE, ActionType.BAN),
-    (Side.RED, ActionType.BAN),
-    (Side.BLUE, ActionType.BAN),
-    (Side.RED, ActionType.BAN),
-    (Side.BLUE, ActionType.BAN),
-    (Side.RED, ActionType.BAN),
+    (DraftSlot.FIRST, ActionType.BAN),
+    (DraftSlot.SECOND, ActionType.BAN),
+    (DraftSlot.FIRST, ActionType.BAN),
+    (DraftSlot.SECOND, ActionType.BAN),
+    (DraftSlot.FIRST, ActionType.BAN),
+    (DraftSlot.SECOND, ActionType.BAN),
     # Pick phase 1
-    (Side.BLUE, ActionType.PICK),
-    (Side.RED, ActionType.PICK),
-    (Side.RED, ActionType.PICK),
-    (Side.BLUE, ActionType.PICK),
-    (Side.BLUE, ActionType.PICK),
-    (Side.RED, ActionType.PICK),
+    (DraftSlot.FIRST, ActionType.PICK),
+    (DraftSlot.SECOND, ActionType.PICK),
+    (DraftSlot.SECOND, ActionType.PICK),
+    (DraftSlot.FIRST, ActionType.PICK),
+    (DraftSlot.FIRST, ActionType.PICK),
+    (DraftSlot.SECOND, ActionType.PICK),
     # Ban phase 2
-    (Side.RED, ActionType.BAN),
-    (Side.BLUE, ActionType.BAN),
-    (Side.RED, ActionType.BAN),
-    (Side.BLUE, ActionType.BAN),
+    (DraftSlot.SECOND, ActionType.BAN),
+    (DraftSlot.FIRST, ActionType.BAN),
+    (DraftSlot.SECOND, ActionType.BAN),
+    (DraftSlot.FIRST, ActionType.BAN),
     # Pick phase 2
-    (Side.RED, ActionType.PICK),
-    (Side.BLUE, ActionType.PICK),
-    (Side.BLUE, ActionType.PICK),
-    (Side.RED, ActionType.PICK),
+    (DraftSlot.SECOND, ActionType.PICK),
+    (DraftSlot.FIRST, ActionType.PICK),
+    (DraftSlot.FIRST, ActionType.PICK),
+    (DraftSlot.SECOND, ActionType.PICK),
 )
 
 
@@ -71,7 +84,8 @@ class DraftError(ValueError):
 
 @dataclass(frozen=True)
 class DraftAction:
-    side: Side
+    team: str
+    slot: DraftSlot
     type: ActionType
     champion: str | None  # None = skipped ban (allowed in pro play); picks require a champion
 
@@ -80,26 +94,49 @@ class DraftAction:
 class Game:
     blue_team: str
     red_team: str
+    first_pick_team: str
     actions: tuple[DraftAction, ...] = ()
     winner: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.blue_team == self.red_team:
+            raise DraftError("blue and red teams must differ")
+        if self.first_pick_team not in (self.blue_team, self.red_team):
+            raise DraftError(f"first pick team {self.first_pick_team!r} is not playing this game")
+
+    @property
+    def second_pick_team(self) -> str:
+        return self.red_team if self.first_pick_team == self.blue_team else self.blue_team
 
     @property
     def draft_complete(self) -> bool:
         return len(self.actions) == len(DRAFT_ORDER)
 
     @property
-    def next_step(self) -> tuple[Side, ActionType] | None:
+    def next_step(self) -> tuple[DraftSlot, ActionType] | None:
         return None if self.draft_complete else DRAFT_ORDER[len(self.actions)]
 
     def team_on(self, side: Side) -> str:
         return self.blue_team if side is Side.BLUE else self.red_team
 
+    def side_of(self, team: str) -> Side:
+        return Side.BLUE if team == self.blue_team else Side.RED
+
+    def drafter(self, slot: DraftSlot) -> str:
+        return self.first_pick_team if slot is DraftSlot.FIRST else self.second_pick_team
+
     def picks(self, team: str) -> tuple[str, ...]:
-        side = Side.BLUE if team == self.blue_team else Side.RED
+        return self._champions(team, ActionType.PICK)
+
+    def bans(self, team: str) -> tuple[str, ...]:
+        """Champions this team banned (skipped bans are left out)."""
+        return self._champions(team, ActionType.BAN)
+
+    def _champions(self, team: str, action_type: ActionType) -> tuple[str, ...]:
         return tuple(
             a.champion
             for a in self.actions
-            if a.side is side and a.type is ActionType.PICK and a.champion is not None
+            if a.team == team and a.type is action_type and a.champion is not None
         )
 
     def used_champions(self) -> frozenset[str]:
@@ -164,22 +201,31 @@ class Series:
 
     # --- transitions (each returns a new Series) -----------------------------
 
-    def start_game(self, blue_team: str) -> Series:
+    def start_game(self, blue_team: str, first_pick_team: str | None = None) -> Series:
+        """Start the next game.
+
+        `first_pick_team` defaults to the blue-side team (the rule before 2026). Under First
+        Selection, pass the team that drafts first, which can be the red-side team.
+        """
         if self.winner is not None:
             raise DraftError(f"series is over, {self.winner} won")
         if self.current_game is not None:
             raise DraftError("finish the current game before starting another")
         self._check_team(blue_team)
         red_team = self.team_b if blue_team == self.team_a else self.team_a
-        return replace(self, games=(*self.games, Game(blue_team=blue_team, red_team=red_team)))
+        if first_pick_team is None:
+            first_pick_team = blue_team
+        self._check_team(first_pick_team)
+        game = Game(blue_team=blue_team, red_team=red_team, first_pick_team=first_pick_team)
+        return replace(self, games=(*self.games, game))
 
     def act(self, champion: str | None) -> Series:
         game = self._require_game()
         step = game.next_step
         if step is None:
             raise DraftError("draft is complete, record the result")
-        side, action_type = step
-        team = game.team_on(side)
+        slot, action_type = step
+        team = game.drafter(slot)
 
         if champion is None:
             if action_type is ActionType.PICK:
@@ -190,7 +236,8 @@ class Series:
             if action_type is ActionType.PICK and champion in self.locked_for(team):
                 raise DraftError(f"{champion} is locked for {team} by Fearless rules")
 
-        new_game = replace(game, actions=(*game.actions, DraftAction(side, action_type, champion)))
+        action = DraftAction(team=team, slot=slot, type=action_type, champion=champion)
+        new_game = replace(game, actions=(*game.actions, action))
         return replace(self, games=(*self.games[:-1], new_game))
 
     def record_result(self, winner: str) -> Series:

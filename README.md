@@ -26,6 +26,7 @@ Coaches track this today in spreadsheets, by hand, between games and under time 
 | Feature | Status |
 |---|---|
 | Tracks a best-of-1/3/5 series and enforces Fearless rules (hard, soft or off) | Done |
+| Supports the 2026 First Selection rule (red side can draft first) | Done |
 | Shows which champions are locked for each team at any point | Done |
 | HTTP API for the full series lifecycle | Done |
 | Win-probability model for drafts, trained on pro match data | Planned |
@@ -91,8 +92,11 @@ curl -s -X POST localhost:8000/series \
 Then, with the returned `id`:
 
 ```bash
-# Start game 1 with C9 on blue side
+# Start game 1 with C9 on blue side (blue drafts first by default)
 curl -s -X POST localhost:8000/series/$ID/games -d '{"blue_team": "C9"}' -H 'content-type: application/json'
+
+# Under First Selection (2026), the red-side team can draft first:
+# -d '{"blue_team": "C9", "first_pick_team": "TL"}'
 
 # Each call makes the next ban or pick in draft order. null skips a ban.
 curl -s -X POST localhost:8000/series/$ID/actions -d '{"champion": "Azir"}' -H 'content-type: application/json'
@@ -109,7 +113,7 @@ champions locked for each team. Illegal actions return `422` with the reason.
 | GET | `/health` | Health check |
 | POST | `/series` | Create a series |
 | GET | `/series/{id}` | Series state |
-| POST | `/series/{id}/games` | Start the next game, choosing the blue-side team |
+| POST | `/series/{id}/games` | Start the next game: blue-side team, and optionally the team that drafts first |
 | POST | `/series/{id}/actions` | Next ban or pick |
 | POST | `/series/{id}/result` | Record the game winner |
 
@@ -123,6 +127,20 @@ champions locked for each team. Illegal actions return `422` with the reason.
 
 Bans never carry over between games. Teams are tracked by name, so the rules hold when teams
 swap sides.
+
+### First Selection (2026)
+
+Since 2026, the team with priority chooses **either** its side **or** to draft first, and the other
+team gets the remaining choice. So the draft order (first or second drafter) is independent of the
+side. The engine models both: `blue_team` sets the sides, `first_pick_team` sets who drafts first
+(default: blue, the rule before 2026). In the 2026 LEC and LCS games in our dataset, the red side
+drafted first in 54% of games.
+
+### Tested against real matches
+
+Every professional series in the hackathon dataset (LCK, LEC, LTA, LCS, 2025–2026) has been replayed
+through the engine: 1,732 games across 739 series, with no rule violations. Every multi-game series
+in the data was played under hard Fearless rules.
 
 ## Project layout
 

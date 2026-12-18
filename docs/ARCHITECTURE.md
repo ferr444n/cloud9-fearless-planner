@@ -56,6 +56,10 @@ flowchart LR
 - Idempotent: keyed by GRID ids, so re-running it never duplicates rows.
 - Validates every game against the rules engine: 20 draft steps, no duplicate champions, and
   Fearless locks respected. Games that fail are logged and skipped, not silently loaded.
+- Draft reconstruction rules learned from the data: the game id is `seriesState.games[-1].id`;
+  apply `!` reversal events; the first drafter is the team that makes the **first pick** (a skipped
+  first ban makes the first action misleading); skipped bans emit no event, so insert `None` where
+  an expected ban is missing.
 - Local exploration can use DuckDB directly on the files; the served stack uses Postgres.
 
 ### 2. Feature pipeline (`src/fearless/features/`)
@@ -125,6 +129,11 @@ Answers "what should we pick now, and what should we save?"
 - Teams are tracked by name, not side, because sides change between games.
 - Modes: `hard` (picks lock for both teams), `soft` (picks lock for the team that made them),
   `off`. Bans never carry over.
+- Draft order is defined by draft slot (first/second drafter), not by side: since the 2026 First
+  Selection rule, the red side can draft first. Each game stores `blue_team`, `red_team` and
+  `first_pick_team`.
+- Validated against the real data: 1,732 games replayed with no violations
+  (`scripts/explore/replay.py`).
 
 ## Infrastructure and delivery
 

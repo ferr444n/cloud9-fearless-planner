@@ -26,6 +26,13 @@ Read first: [DEVLOG.md](DEVLOG.md) (history and decisions), [TODO.md](TODO.md) (
 - Docs: `../stl-hackathon-2026-grid-starter/README.md` (format, recipes, caveats) and `AGENTS.md`.
   Read `lol/series.csv` and `meta/*.csv` first; open feeds by streaming, never decompress the corpus.
 
+## Git workflow
+- One branch per feature, from an up-to-date `main`: `feat/<name>` (e.g. `feat/ingestion`),
+  `fix/<name>` for fixes, `docs/<name>` for docs only. Never commit features straight to `main`.
+- Commit with explicit paths, check `git diff --cached --name-only` first (data rule above).
+- Push the branch; CI runs on every branch push. The user opens and merges pull requests on GitHub
+  (`gh` isn't installed). Never merge into `main` yourself.
+
 ## Rules for working here
 - After a session that changes things, add an entry at the top of DEVLOG.md and tick items in TODO.md.
 - Keep `draft.py` immutable: every transition returns a new `Series`. The planner depends on it.

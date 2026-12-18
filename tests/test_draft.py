@@ -1,13 +1,28 @@
 import pytest
 
-from fearless.draft import DRAFT_ORDER, ActionType, DraftError, FearlessMode, Series, Side
+from fearless.draft import (
+    DRAFT_ORDER,
+    ActionType,
+    DraftError,
+    DraftSlot,
+    FearlessMode,
+    Game,
+    Series,
+    Side,
+)
 
 # Placeholder champion ids: real ones will come from the GRID data.
 POOL = frozenset(f"champ{i:03d}" for i in range(170))
 
 
-def play_game(series: Series, blue: str, champs: list[str | None], winner: str) -> Series:
-    series = series.start_game(blue)
+def play_game(
+    series: Series,
+    blue: str,
+    champs: list[str | None],
+    winner: str,
+    first_pick: str | None = None,
+) -> Series:
+    series = series.start_game(blue, first_pick)
     for c in champs:
         series = series.act(c)
     return series.record_result(winner)
@@ -24,7 +39,9 @@ def picks_of(series: Series, team: str) -> tuple[str, ...]:
 def test_draft_order_shape():
     assert len(DRAFT_ORDER) == 20
     assert sum(1 for _, a in DRAFT_ORDER if a is ActionType.PICK) == 10
-    assert sum(1 for s, a in DRAFT_ORDER if s is Side.BLUE and a is ActionType.PICK) == 5
+    assert sum(1 for s, a in DRAFT_ORDER if s is DraftSlot.FIRST and a is ActionType.PICK) == 5
+    assert DRAFT_ORDER[0] == (DraftSlot.FIRST, ActionType.BAN)
+    assert DRAFT_ORDER[6] == (DraftSlot.FIRST, ActionType.PICK)
 
 
 def test_hard_fearless_locks_both_teams():
@@ -97,3 +114,51 @@ def test_state_is_immutable():
     s1 = s0.start_game("C9")
     assert s0.games == ()
     assert len(s1.games) == 1
+
+
+# --- First Selection (2026): draft order is independent of side ---------------
+
+
+def test_first_pick_defaults_to_blue():
+    game = Series("C9", "TL").start_game("C9").current_game
+    assert game.first_pick_team == "C9"
+    assert game.drafter(DraftSlot.FIRST) == "C9"
+
+
+def test_red_side_can_draft_first():
+    s = Series("C9", "TL").start_game("C9", first_pick_team="TL")
+    game = s.current_game
+    assert game.side_of("TL") is Side.RED
+    assert game.drafter(DraftSlot.FIRST) == "TL"
+    s = s.act("champ001")  # first ban belongs to TL, the first drafter
+    first = s.current_game.actions[0]
+    assert first.team == "TL"
+    assert first.slot is DraftSlot.FIRST
+    assert s.current_game.bans("TL") == ("champ001",)
+
+
+def test_first_selection_picks_are_attributed_to_the_right_team():
+    s = play_game(Series("C9", "TL"), "C9", draft_from("g1_"), "TL", first_pick="TL")
+    game = s.games[-1]
+    # Step 7 (index 6) is the first pick, made by the first drafter: TL on red side
+    assert game.picks("TL")[0] == "g1_06"
+    assert game.picks("C9")[0] == "g1_07"
+    assert len(game.picks("TL")) == len(game.picks("C9")) == 5
+
+
+def test_soft_fearless_follows_team_not_side_or_slot():
+    s = Series("C9", "TL", mode=FearlessMode.SOFT)
+    s = play_game(s, "C9", draft_from("g1_"), "TL", first_pick="TL")
+    tl_first_pick = s.games[-1].picks("TL")[0]
+    assert tl_first_pick in s.locked_for("TL")
+    assert tl_first_pick not in s.locked_for("C9")
+
+
+def test_first_pick_team_must_be_in_series():
+    with pytest.raises(DraftError, match="unknown team"):
+        Series("C9", "TL").start_game("C9", first_pick_team="G2")
+
+
+def test_game_rejects_first_pick_team_not_playing():
+    with pytest.raises(DraftError, match="not playing"):
+        Game(blue_team="C9", red_team="TL", first_pick_team="G2")

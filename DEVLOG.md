@@ -3,6 +3,54 @@
 Newest first. Each entry: what was done, what was decided and why, and what's next.
 A new session should read this, then [TODO.md](TODO.md).
 
+## 2026-12-18 (evening): First Selection support, engine validated on real data
+
+- Done with Claude Code (JetBrains licenses not here yet). Confirmed by the user, who watched the
+  2026 LEC season: First Selection and hard Fearless are how these leagues play.
+- **Engine:** draft order now uses `DraftSlot` (FIRST/SECOND) instead of `Side`. `Game` stores
+  `blue_team`, `red_team`, `first_pick_team`; `DraftAction` stores `team` + `slot`. New helpers:
+  `drafter(slot)`, `side_of(team)`, `bans(team)`. `start_game(blue_team, first_pick_team=None)`
+  defaults to blue drafting first (pre-2026).
+- **API:** `POST /series/{id}/games` takes optional `first_pick_team`; actions and `next` show team,
+  side and slot.
+- Tests: 22 passing (8 new for First Selection).
+- **Replayed all real series through the engine** (`scripts/explore/replay.py`): 1,732 / 1,736 games with
+  drafts, 739 / 745 series end to end, **zero rule violations**. Excluded: 4 games without draft events,
+  2 malformed drafts. 34 skipped bans filled in.
+- Fix found while replaying: identify the first drafter by the **first pick**, not the first action
+  (a skipped first ban made 8 games look wrong).
+- **Stat for the pitch:** 2025: blue drafted first in 1,282 / 1,282 games. 2026: red drafted first in
+  243 / 452 games (54%).
+
+## 2026-12-18 (later): data downloaded and validated
+
+- CI passes on GitHub with the plain-git checkout.
+- Training/retention opt-out confirmed for Claude. LoL + meta sparse-cloned to `~/stl-hackathon-2026-grid-starter` (356 MB).
+- Exploration script kept at `scripts/explore/validate_drafts.py` (no data inside; excluded from lint).
+
+### What the data contains (LoL)
+- 1,741 games, 745 series, 155 champions, 28 patches (15.1 – 16.17). Series that went to game 3+: 316.
+- Cloud9 Kia appears in 53 series (LCS 2026).
+- Every game's full draft is in the feed: `draftActions` in the final full `seriesState` (sequenceNumber,
+  type ban/pick, drafter team id, champion id + name) and as `team-picked-character` / `team-banned-character`
+  events. The **game id** of a draft event is `seriesState.games[-1].id`; `actor.state.game.id` is a *team* id.
+- 461 `team-!picked/!banned-character` reversal events: apply them when replaying.
+
+### Draft validation across all 1,740 games
+- **Every multi-game series follows HARD Fearless**, in all 20 events (942 later games, 0 repeated picks).
+  Fearless isn't an edge case; it's how these leagues are played. The rules engine's hard mode matches reality.
+- 1,709 drafts complete (20 actions). 27 have 10 picks but only 8–9 bans: **skipped bans emit no event**,
+  so ingestion must insert `None` bans at the right steps. 4 games have no draft events at all: exclude.
+- 1,469 match our `DRAFT_ORDER` with blue = first drafter. 238 match only with sides swapped, all in 2026:
+  **First Selection rule (2026)**: the team with priority chooses side *or* first pick; the other team
+  gets the remaining choice. So the red-side team can draft first. 1 odd game in LCK Cup 2025: exclude.
+
+### Consequences
+- **Engine change needed:** draft order must use first/second drafter, independent of side.
+  `start_game` needs both `blue_team` and `first_pick_team`. Side still matters as a model feature.
+- **Product idea:** under First Selection, the planner can also advise the priority choice each game
+  (side vs. first pick), given the series state. Not seen in last year's winners.
+
 ## 2026-12-18: CI fix, data source and its license
 
 ### CI

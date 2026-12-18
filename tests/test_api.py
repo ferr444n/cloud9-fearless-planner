@@ -35,3 +35,27 @@ def test_unknown_series_is_404():
 def test_invalid_series_is_422():
     r = client.post("/series", json={"team_a": "C9", "team_b": "C9"})
     assert r.status_code == 422
+
+
+def test_first_selection_via_api():
+    sid = client.post("/series", json={"team_a": "C9", "team_b": "TL"}).json()["id"]
+    s = client.post(
+        f"/series/{sid}/games", json={"blue_team": "C9", "first_pick_team": "TL"}
+    ).json()
+    assert s["games"][0]["first_pick_team"] == "TL"
+    assert s["next"] == {"team": "TL", "side": "red", "slot": "first", "type": "ban"}
+    s = client.post(f"/series/{sid}/actions", json={"champion": "c00"}).json()
+    assert s["games"][0]["actions"][0] == {
+        "team": "TL",
+        "side": "red",
+        "slot": "first",
+        "type": "ban",
+        "champion": "c00",
+    }
+    assert s["next"]["team"] == "C9"
+
+
+def test_first_pick_team_outside_series_is_422():
+    sid = client.post("/series", json={"team_a": "C9", "team_b": "TL"}).json()["id"]
+    r = client.post(f"/series/{sid}/games", json={"blue_team": "C9", "first_pick_team": "G2"})
+    assert r.status_code == 422

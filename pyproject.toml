@@ -28,6 +28,8 @@ packages = ["src/fearless"]
 [tool.ruff]
 line-length = 100
 src = ["src", "tests"]
+# Throwaway exploration scripts: not held to project lint rules
+extend-exclude = ["scripts/explore"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM"]

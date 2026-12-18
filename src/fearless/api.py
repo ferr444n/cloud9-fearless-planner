@@ -25,6 +25,9 @@ class NewSeries(BaseModel):
 
 class StartGame(BaseModel):
     blue_team: str
+    first_pick_team: str | None = Field(
+        None, description="Team that drafts first. Defaults to blue (pre-2026 rule)."
+    )
 
 
 class Act(BaseModel):
@@ -50,15 +53,28 @@ def _view(series_id: str, s: Series) -> dict:
             {
                 "blue_team": g.blue_team,
                 "red_team": g.red_team,
+                "first_pick_team": g.first_pick_team,
                 "actions": [
-                    {"side": a.side, "type": a.type, "champion": a.champion} for a in g.actions
+                    {
+                        "team": a.team,
+                        "side": g.side_of(a.team),
+                        "slot": a.slot,
+                        "type": a.type,
+                        "champion": a.champion,
+                    }
+                    for a in g.actions
                 ],
                 "winner": g.winner,
             }
             for g in s.games
         ],
         "next": (
-            {"team": game.team_on(next_step[0]), "side": next_step[0], "type": next_step[1]}
+            {
+                "team": game.drafter(next_step[0]),
+                "side": game.side_of(game.drafter(next_step[0])),
+                "slot": next_step[0],
+                "type": next_step[1],
+            }
             if game and next_step
             else None
         ),
@@ -104,7 +120,7 @@ def get_series(series_id: str) -> dict:
 
 @app.post("/series/{series_id}/games")
 def start_game(series_id: str, body: StartGame) -> dict:
-    return _apply(series_id, lambda s: s.start_game(body.blue_team))
+    return _apply(series_id, lambda s: s.start_game(body.blue_team, body.first_pick_team))
 
 
 @app.post("/series/{series_id}/actions")
