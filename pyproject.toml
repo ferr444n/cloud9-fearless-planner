@@ -15,6 +15,7 @@ dependencies = [
 
 [project.scripts]
 fearless-ingest = "fearless.ingest.__main__:main"
+fearless-features = "fearless.features.__main__:main"
 
 [dependency-groups]
 dev = [
