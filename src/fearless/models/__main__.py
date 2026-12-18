@@ -8,6 +8,7 @@ uv run --group ml mlflow ui --backend-store-uri sqlite:///data/mlflow.db   # bro
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 import time
@@ -22,6 +23,7 @@ from fearless.models import dataset
 from fearless.models.win import (
     ELO_MODELS,
     calibration_table,
+    draft_scorer_export,
     evaluate_all,
     features_for,
     fit_final,
@@ -95,6 +97,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  {feat:26} {c:+.3f}")
     print(f"  {'(intercept: blue side)':26} {explained[-1].intercept_[0]:+.3f}")
     print(f"  regularization chosen by time-ordered CV: alpha = {explained[-1].alpha_:.3g}")
+
+    # The planner ranks options within one game, where team strength is fixed, so it uses the
+    # logistic model's draft weights even though the model doesn't beat Elo at predicting winners.
+    scorer = draft_scorer_export(explained, features_for("logistic", df), df,
+                                 by_name["logistic"], baseline)  # fmt: skip
+    scorer_path = data_dir / "models" / "draft_scorer.json"
+    scorer_path.parent.mkdir(parents=True, exist_ok=True)
+    scorer_path.write_text(json.dumps(scorer, indent=2))
+    print(f"\nDraft scorer weights (ranking only) → {scorer_path}")
 
     if best.metrics.log_loss < baseline.metrics.log_loss:
         final = fit_final(best.name, df)
