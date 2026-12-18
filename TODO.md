@@ -31,9 +31,10 @@ Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). History: [DEVLOG.md]
 - [x] Decide on training data: GRID only (1,741 games); pick model is the main ML piece
 - [x] Engine: decouple draft order from side (First Selection, 2026): `first_pick_team` separate from `blue_team`
 - [x] Replay every real series through the engine: 1,732 games, no violations (`scripts/explore/replay.py`)
-- [ ] Ingestion: drafts from feeds, apply `!` reversals, insert skipped bans, skip invalid/odd games, validate every game with the engine
+- [x] Ingestion: drafts from feeds, apply `!` reversals, insert skipped bans, skip invalid/odd games, validate every game with the engine (`uv run fearless-ingest`, branch `feat/ingestion`)
 - [ ] Opt-out of training/retention in Junie/Air settings before they see the data
-- [ ] Ingestion into Postgres with validation against the rules engine
+- [x] Ingestion with validation against the rules engine (DuckDB for now; Postgres later if the API needs it)
+- [ ] Check the one champion name in drafts that isn't in `meta/characters.csv` (156 vs 155)
 - [ ] Add `postgres` and `mlflow` to docker-compose
 - [ ] Feature pipeline v1: champion stats per patch, team pools, Elo
 - [ ] Win model baseline (logistic regression), time-based split, log loss + calibration

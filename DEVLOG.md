@@ -3,6 +3,20 @@
 Newest first. Each entry: what was done, what was decided and why, and what's next.
 A new session should read this, then [TODO.md](TODO.md).
 
+## 2026-12-18 (night): ingestion pipeline (branch `feat/ingestion`)
+
+- Workflow change: one branch per feature from now on; CI runs on every branch push; the user merges PRs.
+- New package `src/fearless/ingest/` and command `uv run fearless-ingest` (about 12 s with all cores):
+  feeds → 20-step drafts → engine replay → `data/warehouse.duckdb` (git-ignored).
+- Result on the full data: 745 series (173 Bo1, 439 Bo3, 133 Bo5), 1,732 games `ok`, 2 `malformed`,
+  4 `no_draft`, 2 `unverified` (after a broken game), 34 skipped bans, 34,680 draft rows.
+- Format check: every series' game count fits its format except 2 Bo3s with one game (feed gaps,
+  as the starter README warns).
+- 15 new tests on synthetic feeds (no real data in tests or CI); 37 tests total.
+- **Early stat (hint only):** 2026 blue side win rate 54.8% vs first-drafter win rate 51.0%
+  (n = 451, ±2.3 pts). Suggests side > first pick under First Selection; the planner should quantify it.
+- DuckDB note: in the installed version `con.sql(...)` results have no `fetchone()`; use `con.execute(...)`.
+
 ## 2026-12-18 (evening): First Selection support, engine validated on real data
 
 - Done with Claude Code (JetBrains licenses not here yet). Confirmed by the user, who watched the
