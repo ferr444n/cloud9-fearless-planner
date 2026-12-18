@@ -40,7 +40,7 @@ Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). History: [DEVLOG.md]
 - [x] Baseline: Elo alone = 65.7% accuracy, log loss 0.631
 - [x] Win models evaluated walk-forward (log loss, Brier, accuracy, calibration); none beats Elo (branch `feat/win-model`)
 - [x] MLflow tracking for every run (`data/mlflow.db`)
-- [ ] **Decide:** how the planner scores drafts given the win-model result (see DEVLOG Dec 18 win model)
+- [x] Decided: rank options with the logistic model's draft weights, labelled as small effects (branch `feat/draft-scorer`)
 
 ## Holiday buffer (Dec 24–26)
 
@@ -49,7 +49,9 @@ Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). History: [DEVLOG.md]
 - [ ] Pick model (opponent simulation)
 - [ ] Series planner: current-game scoring + Monte Carlo over remaining games
 - [ ] Planner: First Selection advice (side vs. first pick) for the team with priority
-- [ ] `GET /series/{id}/recommendations`
+- [x] `GET /series/{id}/recommendations` and `GET /teams` (draft scorer)
+- [ ] **Roles:** infer each champion's role (data has no role labels) so the scorer only suggests open roles
+- [ ] Revisit the "contested champion" penalty (−0.12 per SD): real effect or blind-pick artefact?
 - [ ] Move API storage from memory to Postgres
 - [ ] Web UI v1: series board + draft board + recommendation panel
 

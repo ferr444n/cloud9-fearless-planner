@@ -114,6 +114,29 @@ def logistic_coefficients(est: Pipeline, features: list[str]) -> dict[str, float
     return dict(zip(features, model.coef_[0].round(4).tolist(), strict=True))
 
 
+def draft_scorer_export(
+    est: Pipeline, features: list[str], df: pd.DataFrame, result: Result, baseline: Result
+) -> dict:
+    """Weights of a fitted logistic pipeline in raw feature units, for the planner's scorer.
+
+    The model was fit on standardized features (x - mean) / scale, so the effect of one raw unit
+    of a feature is coef / scale. The standardized intercept is the log-odds for blue when every
+    feature is at its mean, i.e. the blue-side edge (draft differences average about zero).
+    """
+    scaler, model = est[0], est[-1]
+    raw = model.coef_[0] / scaler.scale_
+    return {
+        "model": "logistic",
+        "purpose": "ranking draft options within a game; not a better win predictor than Elo",
+        "trained_on_games": int(len(df)),
+        "trained_until": df["started_at"].max().isoformat(),
+        "weights": {f: float(w) for f, w in zip(features, raw, strict=True)},
+        "blue_side_log_odds": float(model.intercept_[0]),
+        "walk_forward": result.metrics.as_dict(),
+        "elo_baseline": {"model": baseline.name, **baseline.metrics.as_dict()},
+    }
+
+
 def calibration_table(y: np.ndarray, p: np.ndarray, bins: int = 5) -> pd.DataFrame:
     df = pd.DataFrame({"p": p, "y": y})
     df["bin"] = pd.qcut(df["p"], bins, duplicates="drop")

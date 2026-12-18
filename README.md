@@ -33,6 +33,7 @@ Coaches track this today in spreadsheets, by hand, between games and under time 
 | Feature pipeline: champion strength, team Elo, team pools, as of each game | Done |
 | Win-probability model for drafts, evaluated walk-forward and tracked in MLflow | Evaluated: drafts add little beyond team strength (see below) |
 | Opponent pick model, from their pools and tendencies | Planned |
+| **Draft scorer:** ranks the champions a team can legally pick now, with reasons | Done (role-unaware for now) |
 | **Series planner:** which champions to use now and which to save, with the cost of each | Planned |
 | Plain-language explanations of each recommendation | Planned |
 | Coach-facing web UI: series board, live draft board, opponent scouting | Planned |
@@ -118,6 +119,14 @@ champions locked for each team. Illegal actions return `422` with the reason.
 | POST | `/series/{id}/games` | Start the next game: blue-side team, and optionally the team that drafts first |
 | POST | `/series/{id}/actions` | Next ban or pick |
 | POST | `/series/{id}/result` | Record the game winner |
+| GET | `/teams` | Teams known from the data, strongest first (use these names in a series) |
+| GET | `/series/{id}/recommendations?team=…` | Rank the champions `team` can legally pick now |
+
+Recommendations need the data pipeline to have run (`fearless-ingest`, `fearless-features`,
+`fearless-train-win`); otherwise the endpoint returns `503`. Each option shows how many
+percentage points it moves the team's win chance compared with an average available pick, and why
+(comfort, results with it, champion strength, whether the opponent usually bans it). The response
+says plainly that these effects are small: team strength decides most games.
 
 ### Fearless modes
 
@@ -153,7 +162,7 @@ src/fearless/
   ingest/         GRID feeds → validated drafts → DuckDB warehouse
   features/       As-of features: champion strength, Elo, team pools
   models/         Win models, walk-forward evaluation, MLflow tracking
-  planner/        Series planner                        (planned)
+  planner/        Draft scorer (series planner next)
   explain/        LLM explanation layer                 (planned)
 web/              Coach web UI                          (planned)
 infra/            Terraform and deployment              (planned)

@@ -15,6 +15,12 @@ def data_dir() -> Path:
     return Path(env) if env else REPO_ROOT.parent / DATA_REPO_NAME
 
 
+def scorer_path() -> Path:
+    """Draft scorer weights: `FEARLESS_SCORER`, or `data/models/draft_scorer.json` (git-ignored)."""
+    env = os.environ.get("FEARLESS_SCORER")
+    return Path(env) if env else REPO_ROOT / "data" / "models" / "draft_scorer.json"
+
+
 def warehouse_path() -> Path:
     """The DuckDB file: `FEARLESS_WAREHOUSE`, or `data/warehouse.duckdb` (git-ignored)."""
     env = os.environ.get("FEARLESS_WAREHOUSE")

@@ -134,7 +134,7 @@ both teams had 10+ prior games):
 License constraints on models (data license section 3(d)): trained models may be used only inside
 this project and only during the hackathon. Weights are never committed or published.
 
-### 4. Series planner (`src/fearless/planner/`)
+### 4. Series planner (`src/fearless/planner/`) **(draft scorer built)**
 Answers "what should we pick now, and what should we save?"
 
 - Input: current series state from the rules engine + both teams' pools + the models.
@@ -144,6 +144,21 @@ Answers "what should we pick now, and what should we save?"
   using a champion now** is the expected drop in our win probability in later games without it.
 - Output: top-k candidates, each with win-probability impact now, impact on later games, and the
   numbers behind it.
+
+**Built: draft scorer** (`planner/scorer.py`, `GET /series/{id}/recommendations`).
+- Decision (user, Dec 18): rank options with the logistic model's draft weights, and say clearly
+  that each choice moves the odds by a few points. Team strength is fixed within a game, so a model
+  that doesn't beat Elo at predicting winners can still rank draft options.
+- `fearless-train-win` exports the weights in raw units to `data/models/draft_scorer.json` (JSON, so
+  the API needs no scikit-learn).
+- A candidate's contribution = weight × its share of each per-team feature (averages ÷ 5, sums × 1),
+  from the team's point of view. Reported in percentage points vs. an average legal option, with a
+  per-feature breakdown that adds up to the total.
+- Base win chance = Elo formula + blue-side edge (+0.12 log-odds ≈ 3 points) when the side is known.
+- Real data check: options for Cloud9 Kia span about −1.3 to +3.0 points; game 2 correctly drops
+  champions picked in game 1 and allows champions only banned in game 1.
+- **Known gap: roles.** The data has no role labels, so the scorer can suggest a second support.
+  Next step for the planner.
 
 ### 5. Explanation layer (`src/fearless/explain/`)
 - Turns the planner's structured output into a short explanation for coaches.

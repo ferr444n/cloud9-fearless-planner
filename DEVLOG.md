@@ -3,6 +3,23 @@
 Newest first. Each entry: what was done, what was decided and why, and what's next.
 A new session should read this, then [TODO.md](TODO.md).
 
+## 2026-12-18 (draft scorer): branch `feat/draft-scorer`, from `main`
+
+- PRs #1–#3 (ingestion, features, win model) merged into `main` with merge commits, in order.
+- `uv.lock` is committed on purpose: `uv sync --frozen` in CI and Docker requires it.
+- **Decision (user):** the planner ranks options with the logistic model's draft weights and says clearly
+  that each choice moves the odds by a few points, not dozens.
+- `fearless-train-win` now also writes `data/models/draft_scorer.json`: raw-unit weights (coef / scale),
+  blue-side edge, walk-forward metrics, and a "ranking only" purpose note.
+- New `src/fearless/planner/scorer.py`: snapshot loaded once from the warehouse; per-candidate
+  contributions; points vs. an average legal option; reasons add up to the total.
+- API: `GET /teams`, `GET /series/{id}/recommendations?team=&limit=`; candidates come from
+  `Series.available` (Fearless locks + current game's picks/bans); 503 if the pipeline hasn't run.
+- Real data: Cloud9 Kia vs FlyQuest (32 games): base 58% on blue; options from −1.3 to +3.0 points; top:
+  Sylas, Renata Glasc, Ziggs (comfort + results). In game 2 those are locked; C9 on red → base 52%.
+- Gaps found: no role awareness (data has no roles); the contested-champion penalty needs a closer look.
+- 9 new tests (59 total).
+
 ## 2026-12-18 (win model): branch `feat/win-model`, from `feat/features`
 
 - No `gh` and no GitHub token on this machine (installing the GitHub CLI was blocked), so pull requests are

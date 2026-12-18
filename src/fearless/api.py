@@ -6,11 +6,15 @@ Storage is in memory for now; it will move to Postgres once the data pipeline ex
 from __future__ import annotations
 
 import uuid
+from dataclasses import asdict
+from functools import cache
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from fearless.draft import DraftError, FearlessMode, Series
+from fearless.ingest import config
+from fearless.planner.scorer import DraftScorer
 
 app = FastAPI(title="Fearless Planner", version="0.1.0")
 _series: dict[str, Series] = {}
@@ -131,3 +135,47 @@ def act(series_id: str, body: Act) -> dict:
 @app.post("/series/{series_id}/result")
 def record_result(series_id: str, body: Result) -> dict:
     return _apply(series_id, lambda s: s.record_result(body.winner))
+
+
+@cache
+def get_scorer() -> DraftScorer:
+    """Load the draft scorer once (after fearless-ingest, -features and -train-win)."""
+    return DraftScorer.from_files(config.scorer_path(), config.warehouse_path())
+
+
+def _scorer() -> DraftScorer:
+    try:
+        return get_scorer()
+    except (FileNotFoundError, OSError) as e:
+        raise HTTPException(
+            503,
+            "draft scorer not available: run fearless-ingest, fearless-features and "
+            "fearless-train-win first",
+        ) from e
+
+
+@app.get("/teams")
+def teams() -> list[dict]:
+    """Teams known to the scorer, strongest first: use these names when creating a series."""
+    snap = _scorer().snapshot
+    rows = [{"name": n, "elo": round(snap.elo.get(t, 1500.0))} for n, t in snap.team_ids.items()]
+    return sorted(rows, key=lambda r: (-r["elo"], r["name"]))
+
+
+@app.get("/series/{series_id}/recommendations")
+def recommendations(
+    series_id: str,
+    team: str,
+    limit: int = Query(10, ge=1, le=200),
+) -> dict:
+    """Rank the champions `team` can legally pick now, by how much each tilts its win chance."""
+    s = _get(series_id)
+    if team not in (s.team_a, s.team_b):
+        raise HTTPException(422, f"unknown team {team!r}")
+    scorer = _scorer()
+    opponent = s.team_b if team == s.team_a else s.team_a
+    game = s.current_game
+    side = game.side_of(team).value if game else None
+    candidates = s.available(team, frozenset(scorer.snapshot.champions))
+    result = scorer.rank(team, opponent, candidates, side=side, limit=limit)
+    return asdict(result)
