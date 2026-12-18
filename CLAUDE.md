@@ -13,9 +13,21 @@ Read first: [DEVLOG.md](DEVLOG.md) (history and decisions), [TODO.md](TODO.md) (
 - `uv run uvicorn fearless.api:app --reload`: dev server (docs at /docs)
 - `docker compose up --build`: full stack
 
+## Data (licensed: read before touching it)
+- GRID data lives in a separate clone **next to** this repo: `../stl-hackathon-2026-grid-starter`,
+  overridable with the `STL_DATA_DIR` env var. Never copy it into this repo.
+- Never commit data or anything derived from it that contains it: `.zst`, `.jsonl`, CSV copies,
+  Parquet, DuckDB/SQLite, caches, **trained model weights**. `.gitignore` covers these; still check
+  `git diff --cached --name-only` before every commit, and never blindly `git add .`.
+- Trained models may only be used inside this project, during the hackathon (license 3(d)).
+  Never publish weights (no Hugging Face, no release assets).
+- AI tools may process the data only with training/retention opt-out enabled (license 4(c)).
+- The license ends with the hackathon: the demo goes offline after judging (around Feb 8, 2027).
+- Docs: `../stl-hackathon-2026-grid-starter/README.md` (format, recipes, caveats) and `AGENTS.md`.
+  Read `lol/series.csv` and `meta/*.csv` first; open feeds by streaming, never decompress the corpus.
+
 ## Rules for working here
 - After a session that changes things, add an entry at the top of DEVLOG.md and tick items in TODO.md.
-- Never commit anything under `data/`: GRID data is licensed.
 - Keep `draft.py` immutable: every transition returns a new `Series`. The planner depends on it.
 - Evaluate models with time-based splits only.
 - The LLM layer only explains planner output; it must not change rankings or add facts.

@@ -170,9 +170,21 @@ The full story of how AI agents helped us build this is in [AI_SHOWCASE.md](AI_S
 
 ## Data
 
-Match data comes from GRID's official esports data, provided for the hackathon. It isn't
-included in this repository. Fearless Planner is not endorsed by Riot Games and follows
-[Riot's developer policies](https://developer.riotgames.com/policies/general).
+Match data comes from GRID's official esports data, provided for the hackathon by Cloud9 under a
+proprietary license. It is **not** included in this repository. To run the data pipeline, clone the
+starter repo next to this project:
+
+```bash
+cd ..
+git clone --filter=blob:none --sparse https://github.com/cloud9esports/stl-hackathon-2026-grid-starter.git
+cd stl-hackathon-2026-grid-starter
+git sparse-checkout set lol meta
+```
+
+The code looks for it at `../stl-hackathon-2026-grid-starter`; set `STL_DATA_DIR` to use another path.
+
+Match data provided by GRID. League of Legends is a trademark of Riot Games, Inc. Fearless Planner
+is not endorsed by Riot Games and follows [Riot's developer policies](https://developer.riotgames.com/policies/general).
 
 ## License
 

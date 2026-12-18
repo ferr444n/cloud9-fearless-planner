@@ -9,7 +9,9 @@ Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). History: [DEVLOG.md]
 - [ ] Redeem All Products Pack code first, then AI Ultimate (jetbrains.com/store/redeem)
 - [ ] Join the Cloud9 Discord
 - [ ] Read the **Submission Specifics** tab (blueprints, required output for Category 2)
-- [ ] Download the GRID data into `data/raw/`
+- [ ] Turn on the training/retention opt-out in every AI tool that will see the data (Claude, Junie/Air): required by the data license
+- [ ] Clone the LoL data next to the project: `~/stl-hackathon-2026-grid-starter` (sparse checkout `lol`, about 380 MB)
+- [ ] Ask organizers in Discord: may the public demo server hold derived stats/model built from the data?
 - [ ] Add teammates to the Devpost project
 - [ ] Get MACHINE AGE overview and rules (starts Jan 1)
 
@@ -18,7 +20,8 @@ Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). History: [DEVLOG.md]
 - [x] API skeleton
 - [x] Dockerfile, docker-compose, GitHub Actions CI
 - [x] MIT license, README, AI_SHOWCASE.md, public repo
-- [ ] Confirm CI passes on GitHub (repo is SHA-256: check that checkout works)
+- [x] CI checkout fixed for SHA-256 (plain git instead of actions/checkout)
+- [ ] Confirm CI passes on GitHub
 - [ ] Confirm the MIT license shows in the repo's About section
 - [ ] Open the project in PyCharm; commit `.idea/` (minus workspace files)
 - [ ] Start logging Junie/Air usage in AI_SHOWCASE.md

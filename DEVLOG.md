@@ -3,6 +3,38 @@
 Newest first. Each entry: what was done, what was decided and why, and what's next.
 A new session should read this, then [TODO.md](TODO.md).
 
+## 2026-12-18: CI fix, data source and its license
+
+### CI
+- First CI run failed: `actions/checkout` always creates a SHA-1 repo and can't fetch SHA-256 commits
+  ("couldn't find remote ref <64-char sha>").
+- Replaced it with a plain-git checkout (`git init --object-format=sha256`, shallow fetch of
+  `github.sha`, token via `http.extraheader`). Tested the same commands locally against the real repo.
+
+### Data
+- Source: https://github.com/cloud9esports/stl-hackathon-2026-grid-starter (folder `lol/` + `meta/`).
+- LoL coverage: 745 series, 1,741 games, LCK / LEC / LTA North+South / LCS, Jan 2025 – Oct 2026.
+  745 `events_{seriesId}_grid.jsonl.zst` files, about 371 MB compressed (50–150× bigger uncompressed).
+- Indexes: `lol/series.csv`; `meta/games.csv` (per game: patch, winner, sides, `session_valid`);
+  `meta/rosters.csv` (player, champion per game); `meta/characters.csv` (champion IDs → names).
+- Draft order is in the feeds: `team-picked-character` / `team-banned-character` events and `draftActions`.
+- Caveats: 18 LoL series end `valid: false`; series `2885343` has two feed sessions (session 2 is junk);
+  partial `seriesState` must be merged, `!` events undo earlier ones.
+
+### Data license: decisions it forces
+- **Never commit the data or derivatives containing it.** Data lives in a sibling clone
+  (`STL_DATA_DIR`, default `../stl-hackathon-2026-grid-starter`). `.gitignore` extended with the
+  organizers' list plus model weight formats.
+- **Models trained on it** may only be used inside the project during the hackathon: weights are never
+  committed or published; the demo goes offline after judging.
+- **AI tools** may process the data only with training/retention opt-out enabled.
+- Open question for organizers: may the public demo server hold derived stats and the trained model?
+- The data can't be reused for MACHINE AGE or anything else after the hackathon.
+
+### ML expectations adjusted
+- 1,741 games is small for predicting wins from drafts. The pick model (~35k draft actions) is the
+  stronger ML piece; the win model relies on team strength and smoothed champion priors.
+
 ## 2026-12-17: research, decisions, project skeleton
 
 ### Hackathon choice

@@ -45,7 +45,12 @@ flowchart LR
 ## Components
 
 ### 1. Ingestion (`src/fearless/ingest/`)
-- Reads raw GRID files from `data/raw/` (never committed: the data is licensed).
+- Reads GRID files from a separate clone of the starter repo, next to this project
+  (`STL_DATA_DIR`, default `../stl-hackathon-2026-grid-starter`). The data is licensed and is never
+  committed or copied into this repo.
+- Starts from the indexes (`lol/series.csv`, `meta/games.csv`, `meta/rosters.csv`), then streams
+  each `.jsonl.zst` feed for draft order (`team-picked-character`, `team-banned-character`) and,
+  later, macro events. Respects GRID's `valid` flag and the multi-session caveats.
 - Normalises them into tables: `teams`, `players`, `series`, `games`, `draft_actions`,
   `participants` (player, champion, role, side), and later `game_events` for macro scouting.
 - Idempotent: keyed by GRID ids, so re-running it never duplicates rows.
@@ -78,8 +83,14 @@ Evaluation rules:
 - **Eval gate in CI:** a new model is promoted only if it is not worse than the current one on the
   holdout set.
 
-Expectation: pro data is small (thousands of games, not millions), so simple, well-calibrated
-models will likely beat deep ones. The transformer is a learning exercise, not a requirement.
+Expectation: the dataset has **1,741 LoL games** (745 series, LCK, LEC, LTA and LCS, 2025–2026).
+That is small for predicting wins from drafts, so the win model leans on team strength and
+smoothed champion priors, and its probabilities will be modest. The pick model has far more
+examples (about 20 draft actions per game, roughly 35,000), so it is the stronger ML component.
+Simple, well-calibrated models will likely beat deep ones; the transformer is a learning exercise.
+
+License constraints on models (data license section 3(d)): trained models may be used only inside
+this project and only during the hackathon. Weights are never committed or published.
 
 ### 4. Series planner (`src/fearless/planner/`)
 Answers "what should we pick now, and what should we save?"

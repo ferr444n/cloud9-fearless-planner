@@ -7,11 +7,26 @@ __pycache__/
 dist/
 build/
 
-# Data and models: large, and GRID data is licensed (do not commit it)
+# Sky's The Limit 2026 hackathon data: licensed, must never be committed.
+# The data repo lives next to this project (see STL_DATA_DIR), never inside it.
+stl-hackathon-2026-grid-starter/
+*.zst
+*.jsonl
+# Anything derived from the data: extracts, databases, caches
+*.parquet
+*.sqlite
+*.duckdb
+*.csv
 data/*
 !data/.gitkeep
+# Trained models are derived from the data: the license forbids publishing them
 models/
 mlruns/
+*.pkl
+*.joblib
+*.onnx
+*.pt
+*.safetensors
 
 # JetBrains: commit .idea/.junie/.air as evidence for judging,
 # but keep personal workspace state out
