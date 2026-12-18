@@ -22,6 +22,8 @@ from pathlib import Path
 
 import duckdb
 
+from fearless.planner.roles import RoleModel
+
 PICKS_PER_TEAM = 5
 NOTE = (
     "Team strength decides most games. Each draft option moves the win chance by a few "
@@ -68,6 +70,7 @@ class Snapshot:
     champions: dict[str, tuple[float, float]] = field(default_factory=dict)  # win rate, presence
     pools: dict[tuple[str, str], tuple[float, float, float]] = field(default_factory=dict)
     # (team id, champion) -> (decayed games, smoothed win rate, ban share)
+    roles: RoleModel | None = None  # None if the warehouse predates role inference
 
     @classmethod
     def load(cls, con: duckdb.DuckDBPyConnection) -> Snapshot:
@@ -91,6 +94,16 @@ class Snapshot:
                 "select team_id, champion, games, win_rate, ban_share from team_pool_snapshot"
             ).fetchall()
         }
+        has_roles = con.execute(
+            "select count(*) from information_schema.tables where table_name = 'champion_roles'"
+        ).fetchone()[0]
+        if has_roles:
+            games: dict[str, dict[str, float]] = {}
+            for c, role, n in con.execute(
+                "select champion, role, games from champion_roles"
+            ).fetchall():
+                games.setdefault(c, {})[role] = float(n)
+            s.roles = RoleModel(games)
         return s
 
     def candidate_values(self, team_id: str | None, opp_id: str | None, champ: str) -> dict:
@@ -114,6 +127,9 @@ class Option:
     win_points: float  # change in win probability vs. an average available option, in points
     reasons: dict[str, float]  # per-feature contribution vs. an average option, in points
     recent_games: float  # how much the team has played it recently (time-decayed)
+    role: str | None = None  # the role it would take next to the team's picks
+    role_share: float | None = None  # how often this champion plays that role
+    moves: dict[str, str] = field(default_factory=dict)  # picks that change role to make room
 
 
 @dataclass(frozen=True)
@@ -123,6 +139,8 @@ class Recommendations:
     base_win_probability: float  # from Elo (+ side, if known): the dominant factor
     options: list[Option]
     known_teams: bool
+    open_roles: list[str] = field(default_factory=list)  # empty if roles are unknown
+    team_roles: dict[str, str] = field(default_factory=dict)  # the team's picks -> likely role
     note: str = NOTE
 
 
@@ -167,9 +185,23 @@ class DraftScorer:
         candidates: set[str] | frozenset[str],
         side: str | None = None,
         limit: int = 10,
+        picked: list[str] | tuple[str, ...] = (),
+        role: str | None = None,
     ) -> Recommendations:
+        """`picked`: the team's picks so far in this game. `role`: only suggest for this role.
+
+        With role data, candidates must fit a role still open next to `picked`; options are
+        compared with an average candidate that fits.
+        """
         team_id = self.snapshot.team_ids.get(team)
         opp_id = self.snapshot.team_ids.get(opponent)
+        picked = list(picked)
+        roles = self.snapshot.roles
+        fits = {}
+        current = roles.assign(picked)[0] if roles is not None else {}
+        if roles is not None:
+            fits = {c: roles.fit(picked, c, role) for c in candidates}
+            candidates = {c for c, f in fits.items() if f is not None}
         base = self.base_log_odds(team, opponent, side)
         p0 = _sigmoid(base)
         scored = {c: self.contributions(team_id, opp_id, c) for c in candidates}
@@ -190,6 +222,13 @@ class DraftScorer:
                 recent_games=round(
                     self.snapshot.candidate_values(team_id, opp_id, c)["recent_games"], 1
                 ),
+                role=fits[c].role if fits else None,
+                role_share=round(fits[c].share, 2) if fits else None,
+                moves={
+                    pick: r
+                    for pick, r in (fits[c].assignment.items() if fits else ())
+                    if pick in current and current[pick] != r
+                },
             )
             for c in candidates
         ]
@@ -200,4 +239,6 @@ class DraftScorer:
             base_win_probability=round(p0, 3),
             options=options[:limit],
             known_teams=team_id is not None and opp_id is not None,
+            open_roles=roles.open_roles(picked) if roles is not None else [],
+            team_roles=current,
         )

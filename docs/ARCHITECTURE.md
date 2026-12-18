@@ -51,8 +51,13 @@ flowchart LR
 - Starts from the indexes (`lol/series.csv`, `meta/games.csv`, `meta/rosters.csv`), then streams
   each `.jsonl.zst` feed for draft order (`team-picked-character`, `team-banned-character`) and,
   later, macro events. Respects GRID's `valid` flag and the multi-session caveats.
-- Normalises them into tables: `teams`, `players`, `series`, `games`, `draft_actions`,
-  `participants` (player, champion, role, side), and later `game_events` for macro scouting.
+- Normalises them into tables: `teams`, `series`, `games`, `draft_actions`, `player_games`
+  (player, champion, inferred role), `champion_roles`, and later `game_events` for macro scouting.
+- **Roles** (`ingest/roles.py`): GRID leaves `players[].roles` empty, so roles are inferred. Map
+  areas from 1.5 to 8 minutes give each game's guess (jungle, then top, then mid; bot vs support
+  by gold); then each player gets their usual role across all games, which fixes lane swaps. On the
+  full data: 17,255 player-games use the usual role, 60 the game's own guess, 102 unknown; the
+  game's guess agrees with the final role 92.9% of the time.
 - Idempotent: keyed by GRID ids, so re-running it never duplicates rows.
 - Validates every game against the rules engine: 20 draft steps, no duplicate champions, and
   Fearless locks respected. Games that fail are logged and skipped, not silently loaded.
@@ -157,8 +162,10 @@ Answers "what should we pick now, and what should we save?"
 - Base win chance = Elo formula + blue-side edge (+0.12 log-odds ≈ 3 points) when the side is known.
 - Real data check: options for Cloud9 Kia span about −1.3 to +3.0 points; game 2 correctly drops
   champions picked in game 1 and allows champions only banned in game 1.
-- **Known gap: roles.** The data has no role labels, so the scorer can suggest a second support.
-  Next step for the planner.
+- **Roles** (`planner/roles.py`): the team's picks get their most likely roles (all assignments
+  tried, at most 120); a candidate is suggested only if it lands in an open role it plays in at
+  least 10% of its games. Picks already made may move to make room (flex picks such as Poppy), but
+  only to roles they also really play; the option lists those moves.
 
 ### 5. Explanation layer (`src/fearless/explain/`)
 - Turns the planner's structured output into a short explanation for coaches.

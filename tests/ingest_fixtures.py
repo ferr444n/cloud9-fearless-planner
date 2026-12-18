@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import csv
 import json
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import zstandard
@@ -62,13 +63,81 @@ def full_draft(game_id: str, first: str, second: str, prefix: str, skip: set[int
     return events
 
 
-def write_feed(path: Path, events: list[dict]) -> Path:
+def write_feed(path: Path, events: list[dict], times: list[str] | None = None) -> Path:
+    """One envelope per event; `times` (ISO strings) become each envelope's `occurredAt`."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with zstandard.open(path, "wt", encoding="utf-8") as f:
         for n, event in enumerate(events, start=1):
             envelope = {"id": f"env-{n}", "seriesId": "s1", "sequenceNumber": n, "events": [event]}
+            if times:
+                envelope["occurredAt"] = times[n - 1]
             f.write(json.dumps(envelope, separators=(",", ":")) + "\n")
     return path
+
+
+# Points well inside each map area (map about 15,000 units square).
+SPOTS = {
+    "top": (1000.0, 9000.0),
+    "jungle": (4000.0, 8000.0),
+    "mid": (7000.0, 7300.0),
+    "bot": (9000.0, 1000.0),
+}
+
+
+def game_with_positions(
+    game_id: str,
+    teams: dict[str, list[tuple[str, str, str, float]]],
+    start: datetime,
+    late: dict[str, str] | None = None,
+) -> tuple[list[dict], list[str]]:
+    """A started game plus position updates at 2, 4 and 6 minutes, and one at 15 minutes.
+
+    teams: team id -> [(player id, champion, area, net worth)]. `late` moves players (id -> area)
+    in the 15-minute update, which is outside the laning window and must be ignored.
+    """
+
+    def state(t: int, include_champions: bool, moved: dict[str, str]) -> dict:
+        return {
+            "id": "s1",
+            "games": [
+                {
+                    "id": game_id,
+                    "teams": [
+                        {
+                            "id": tid,
+                            "players": [
+                                {
+                                    "id": pid,
+                                    "name": f"name-{pid}",
+                                    "netWorth": worth * t / 360,
+                                    "position": dict(
+                                        zip("xy", SPOTS[moved.get(pid, area)], strict=True)
+                                    ),
+                                    **({"character": {"name": champ}} if include_champions else {}),
+                                }
+                                for pid, champ, area, worth in players
+                            ],
+                        }
+                        for tid, players in teams.items()
+                    ],
+                }
+            ],
+        }
+
+    def event(kind: str, t: int, moved: dict[str, str] | None = None) -> dict:
+        return {
+            "id": f"e-{kind}-{t}",
+            "type": kind,
+            "actor": {"type": "player", "id": "p", "state": {}},
+            "seriesState": state(t, kind == "series-started-game", moved or {}),
+            "includesFullState": False,
+        }
+
+    events = [event("series-started-game", 0)]
+    events += [event("player-purchased-item", t) for t in (120, 240, 360)]
+    events.append(event("player-purchased-item", 900, late))
+    times = [(start + timedelta(seconds=t)).isoformat() for t in (0, 120, 240, 360, 900)]
+    return events, times
 
 
 def write_csv(path: Path, rows: list[dict]) -> None:

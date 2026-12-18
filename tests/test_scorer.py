@@ -2,6 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from fearless import api
+from fearless.planner.roles import RoleModel
 from fearless.planner.scorer import NOTE, DraftScorer, ScorerWeights, Snapshot
 
 WEIGHTS = ScorerWeights(
@@ -122,3 +123,69 @@ def test_recommendations_without_scorer_is_503(monkeypatch):
     r = c.get(f"/series/{sid}/recommendations", params={"team": "C9"})
     assert r.status_code == 503
     assert "fearless-train-win" in r.json()["detail"]
+
+
+ROLE_GAMES = {
+    "Azir": {"MID": 100},
+    "Vi": {"JUNGLE": 100},
+    "Yuumi": {"SUPPORT": 100},
+    "Ezreal": {"BOT": 100},
+}
+
+
+def make_scorer_with_roles() -> DraftScorer:
+    s = make_scorer()
+    s.snapshot.roles = RoleModel(ROLE_GAMES)
+    return s
+
+
+def test_roles_filter_candidates_and_are_reported():
+    r = make_scorer_with_roles().rank(
+        "C9", "TL", {"Vi", "Yuumi", "Ezreal"}, picked=["Azir"], limit=10
+    )
+    assert r.team_roles == {"Azir": "MID"}
+    assert r.open_roles == ["TOP", "JUNGLE", "BOT", "SUPPORT"]
+    assert {o.champion: o.role for o in r.options} == {
+        "Vi": "JUNGLE", "Yuumi": "SUPPORT", "Ezreal": "BOT"
+    }  # fmt: skip
+    r = make_scorer_with_roles().rank("C9", "TL", {"Vi", "Yuumi"}, picked=["Azir"], role="JUNGLE")
+    assert [o.champion for o in r.options] == ["Vi"]
+
+
+def test_filled_role_is_not_suggested_again():
+    r = make_scorer_with_roles().rank("C9", "TL", {"Azir", "Vi"}, picked=["Yuumi"])
+    assert "Yuumi" not in {o.champion for o in r.options}
+    r = make_scorer_with_roles().rank("C9", "TL", {"Vi"}, picked=["Ezreal"], role="BOT")
+    assert r.options == []
+
+
+@pytest.fixture
+def role_client(monkeypatch):
+    monkeypatch.setattr(api, "get_scorer", make_scorer_with_roles)
+    return TestClient(api.app)
+
+
+def test_recommendations_use_the_current_picks_for_roles(role_client):
+    c = role_client
+    sid = c.post("/series", json={"team_a": "C9", "team_b": "TL", "best_of": 3}).json()["id"]
+    c.post(f"/series/{sid}/games", json={"blue_team": "C9"})
+    for champ in ["b1", "b2", "b3", "b4", "b5", "b6", "Azir"]:  # C9 first-picks Azir
+        c.post(f"/series/{sid}/actions", json={"champion": champ})
+    r = c.get(f"/series/{sid}/recommendations", params={"team": "C9"}).json()
+    assert r["team_roles"] == {"Azir": "MID"}
+    assert "MID" not in r["open_roles"]
+    assert {o["role"] for o in r["options"]} <= set(r["open_roles"])
+    r = c.get(f"/series/{sid}/recommendations", params={"team": "C9", "role": "SUPPORT"}).json()
+    assert [o["champion"] for o in r["options"]] == ["Yuumi"]
+    bad = c.get(f"/series/{sid}/recommendations", params={"team": "C9", "role": "ADC"})
+    assert bad.status_code == 422
+
+
+def test_option_reports_a_flex_pick_moving_role():
+    s = make_scorer()
+    s.snapshot.roles = RoleModel({**ROLE_GAMES, "Poppy": {"SUPPORT": 55, "JUNGLE": 45}})
+    r = s.rank("C9", "TL", {"Yuumi", "Vi"}, picked=["Poppy"])
+    assert r.team_roles == {"Poppy": "SUPPORT"}
+    by_name = {o.champion: o for o in r.options}
+    assert by_name["Yuumi"].moves == {"Poppy": "JUNGLE"}
+    assert by_name["Vi"].moves == {}

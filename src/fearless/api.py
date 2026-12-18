@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import asdict
+from enum import StrEnum
 from functools import cache
 
 from fastapi import FastAPI, HTTPException, Query
@@ -15,6 +16,15 @@ from pydantic import BaseModel, Field
 from fearless.draft import DraftError, FearlessMode, Series
 from fearless.ingest import config
 from fearless.planner.scorer import DraftScorer
+
+
+class Role(StrEnum):
+    TOP = "TOP"
+    JUNGLE = "JUNGLE"
+    MID = "MID"
+    BOT = "BOT"
+    SUPPORT = "SUPPORT"
+
 
 app = FastAPI(title="Fearless Planner", version="0.1.0")
 _series: dict[str, Series] = {}
@@ -167,8 +177,12 @@ def recommendations(
     series_id: str,
     team: str,
     limit: int = Query(10, ge=1, le=200),
+    role: Role | None = None,
 ) -> dict:
-    """Rank the champions `team` can legally pick now, by how much each tilts its win chance."""
+    """Rank the champions `team` can legally pick now, by how much each tilts its win chance.
+
+    Only champions that fit a role the team still has open are suggested; `role` narrows that.
+    """
     s = _get(series_id)
     if team not in (s.team_a, s.team_b):
         raise HTTPException(422, f"unknown team {team!r}")
@@ -176,6 +190,10 @@ def recommendations(
     opponent = s.team_b if team == s.team_a else s.team_a
     game = s.current_game
     side = game.side_of(team).value if game else None
+    picked = list(game.picks(team)) if game else []
     candidates = s.available(team, frozenset(scorer.snapshot.champions))
-    result = scorer.rank(team, opponent, candidates, side=side, limit=limit)
+    result = scorer.rank(
+        team, opponent, candidates, side=side, limit=limit, picked=picked,
+        role=role.value if role else None,
+    )  # fmt: skip
     return asdict(result)

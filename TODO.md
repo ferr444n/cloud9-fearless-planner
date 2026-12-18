@@ -34,7 +34,7 @@ Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). History: [DEVLOG.md]
 - [x] Ingestion: drafts from feeds, apply `!` reversals, insert skipped bans, skip invalid/odd games, validate every game with the engine (`uv run fearless-ingest`, branch `feat/ingestion`)
 - [ ] Opt-out of training/retention in Junie/Air settings before they see the data
 - [x] Ingestion with validation against the rules engine (DuckDB for now; Postgres later if the API needs it)
-- [ ] Check the one champion name in drafts that isn't in `meta/characters.csv` (156 vs 155)
+- [x] 156 vs 155 champion names: Graves, drafted once, is missing from GRID's `meta/characters.csv` (harmless: we key on names)
 - [ ] Add `postgres` and `mlflow` to docker-compose
 - [x] Feature pipeline v1: champion strength (time-decayed), team pools, Elo, as-of each game (branch `feat/features`)
 - [x] Baseline: Elo alone = 65.7% accuracy, log loss 0.631
@@ -50,7 +50,7 @@ Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). History: [DEVLOG.md]
 - [ ] Series planner: current-game scoring + Monte Carlo over remaining games
 - [ ] Planner: First Selection advice (side vs. first pick) for the team with priority
 - [x] `GET /series/{id}/recommendations` and `GET /teams` (draft scorer)
-- [ ] **Roles:** infer each champion's role (data has no role labels) so the scorer only suggests open roles
+- [x] **Roles:** inferred from map positions + each player's usual role; scorer suggests open roles only, `role=` filter (branch `feat/roles`)
 - [ ] Revisit the "contested champion" penalty (−0.12 per SD): real effect or blind-pick artefact?
 - [ ] Move API storage from memory to Postgres
 - [ ] Web UI v1: series board + draft board + recommendation panel
