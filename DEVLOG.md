@@ -3,6 +3,28 @@
 Newest first. Each entry: what was done, what was decided and why, and what's next.
 A new session should read this, then [TODO.md](TODO.md).
 
+## 2026-12-18 (roles): branch `feat/roles`, from `main`
+
+- PR #4 (draft scorer) merged. User received the JetBrains codes (All Products Pack + AI Ultimate);
+  setup in PyCharm with Junie/Air is the next step on their side (judging stage 1 needs it).
+- GRID's `players[].roles` is empty in all 17,417 player-games, so roles are inferred. The champion each
+  player is on is in the game state at `series-started-game`.
+- Prototype: map areas from 1.5 to 8 min → 92.7% of player-games match the player's most common role;
+  later windows are worse (85% at 5–12 min). Mismatches are mostly top/bot: lane swaps.
+- `ingest/roles.py`: per-game guess (jungle → top → mid by map area; bot vs support by gold), then each
+  player's usual role when a team's five usual roles are distinct. Tables `player_games`, `champion_roles`.
+  Results look right: Azir mid 100%, K'Sante top 100%, Jinx bot 100%, Poppy support 51% / jungle 40%,
+  Ziggs bot 63% / mid 37%, Gragas top 67% / support 28%.
+- Ingest speed: bulk inserts now send one list per column (`unnest`): write 13 s → 0.7 s. The player
+  scan skips games outside their laning window early (12.9 s → 9.6 s).
+- `planner/roles.py` + scorer: candidates must fit an open role (≥ 10% of the champion's games); picks may
+  move only to roles they also play; options report role, share and moves; API `role=` filter.
+- Real data: C9 with Azir, Poppy, Ziggs → open top/jungle; Sylas gone; Renata support suggested with
+  "Poppy moves to jungle".
+- 156 vs 155 champion names: Graves (drafted once) is missing from GRID's champion list. Drafts and
+  player champions agree in every game except one.
+- 26 new tests (86 total). A test caught a bug: making room by moving Azir to top (0% of its games).
+
 ## 2026-12-18 (draft scorer): branch `feat/draft-scorer`, from `main`
 
 - PRs #1–#3 (ingestion, features, win model) merged into `main` with merge commits, in order.

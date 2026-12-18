@@ -18,6 +18,7 @@ from pathlib import Path
 from fearless.ingest import config
 from fearless.ingest.drafts import GameMeta, SeriesDrafts, build_series
 from fearless.ingest.feed import FeedDrafts, read_feed_drafts
+from fearless.ingest.roles import PlayerGame, assign_roles, read_feed_players
 
 
 def _read_csv(path: Path) -> list[dict[str, str]]:
@@ -60,12 +61,20 @@ def _scan(args: tuple[str, str]) -> FeedDrafts:
     return read_feed_drafts(Path(path), series_id)
 
 
+def _scan_players(path: str) -> list[PlayerGame]:
+    return read_feed_players(Path(path))
+
+
 def run(data_dir: Path, out: Path, workers: int) -> tuple[list[SeriesDrafts], Counter]:
     series_index = _read_csv(data_dir / "lol" / "series.csv")
     games = load_games(data_dir)
     jobs = [(str(data_dir / s["file"]), s["series_id"]) for s in series_index]
     with ProcessPoolExecutor(workers) as pool:
         feeds = list(pool.map(_scan, jobs, chunksize=4))
+        observed = [
+            p for ps in pool.map(_scan_players, [j[0] for j in jobs], chunksize=4) for p in ps
+        ]
+    players = assign_roles(observed)
 
     drafts = [build_series(f, games.get(f.series_id, [])) for f in feeds]
     teams = [
@@ -81,11 +90,13 @@ def run(data_dir: Path, out: Path, workers: int) -> tuple[list[SeriesDrafts], Co
 
     from fearless.ingest import warehouse  # imported here so `--help` stays fast
 
-    warehouse.write(out, series_index, drafts, teams, champions)
+    warehouse.write(out, series_index, drafts, teams, champions, players)
 
     report: Counter = Counter()
     report["series"] = len(drafts)
     report["reversal_events"] = sum(f.reversals for f in feeds)
+    for p in players:
+        report[f"player_roles_{p.source}"] += 1
     for d in drafts:
         report[f"best_of_{d.best_of}"] += 1
         for g in d.games:

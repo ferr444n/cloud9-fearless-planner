@@ -33,7 +33,8 @@ Coaches track this today in spreadsheets, by hand, between games and under time 
 | Feature pipeline: champion strength, team Elo, team pools, as of each game | Done |
 | Win-probability model for drafts, evaluated walk-forward and tracked in MLflow | Evaluated: drafts add little beyond team strength (see below) |
 | Opponent pick model, from their pools and tendencies | Planned |
-| **Draft scorer:** ranks the champions a team can legally pick now, with reasons | Done (role-unaware for now) |
+| **Draft scorer:** ranks the champions a team can legally pick now, with reasons | Done |
+| **Roles:** each player's role inferred from map positions (GRID leaves it empty); suggestions only fill open roles | Done |
 | **Series planner:** which champions to use now and which to save, with the cost of each | Planned |
 | Plain-language explanations of each recommendation | Planned |
 | Coach-facing web UI: series board, live draft board, opponent scouting | Planned |
@@ -120,13 +121,18 @@ champions locked for each team. Illegal actions return `422` with the reason.
 | POST | `/series/{id}/actions` | Next ban or pick |
 | POST | `/series/{id}/result` | Record the game winner |
 | GET | `/teams` | Teams known from the data, strongest first (use these names in a series) |
-| GET | `/series/{id}/recommendations?team=…` | Rank the champions `team` can legally pick now |
+| GET | `/series/{id}/recommendations?team=…&role=…` | Rank the champions `team` can legally pick now, for its open roles (`role` optional: TOP, JUNGLE, MID, BOT, SUPPORT) |
 
 Recommendations need the data pipeline to have run (`fearless-ingest`, `fearless-features`,
 `fearless-train-win`); otherwise the endpoint returns `503`. Each option shows how many
 percentage points it moves the team's win chance compared with an average available pick, and why
 (comfort, results with it, champion strength, whether the opponent usually bans it). The response
 says plainly that these effects are small: team strength decides most games.
+
+Suggestions only fill roles the team still has open. Each option shows its role, how often the
+champion plays it, and any flex pick that would move to make room (for example, Renata Glasc
+support with Poppy moving to jungle). The response also lists the team's picks with their likely
+roles and the roles still open.
 
 ### Fearless modes
 

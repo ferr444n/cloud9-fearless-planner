@@ -12,6 +12,7 @@ import duckdb
 
 from fearless.draft import DRAFT_ORDER
 from fearless.ingest.drafts import SeriesDrafts
+from fearless.ingest.roles import PlayerRole
 
 SCHEMA = """
 create or replace table series (
@@ -47,6 +48,28 @@ create or replace table draft_actions (
 );
 create or replace table teams (team_id varchar primary key, name varchar);
 create or replace table champions (champion_id varchar primary key, name varchar);
+create or replace table player_games (
+    game_id varchar,
+    team_id varchar,
+    player_id varchar,
+    player_name varchar,
+    champion varchar,
+    role varchar,          -- TOP | JUNGLE | MID | BOT | SUPPORT; inferred (see ingest/roles.py)
+    game_role varchar,     -- this game's own guess from map positions
+    role_source varchar,   -- player (usual role) | game | unknown
+    primary key (game_id, player_id)
+);
+"""
+
+# Share of each champion's games in each role, over all games with a known role.
+CHAMPION_ROLES = """
+create or replace table champion_roles as
+select champion, role, count(*) as games,
+       count(*) / sum(count(*)) over (partition by champion) as share
+from player_games
+where role is not null and champion is not null
+group by champion, role
+order by champion, games desc
 """
 
 
@@ -56,6 +79,7 @@ def write(
     drafts: list[SeriesDrafts],
     teams: list[tuple[str, str]],
     champions: list[tuple[str, str]],
+    players: list[PlayerRole] = (),
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     best_of = {d.series_id: d.best_of for d in drafts}
@@ -114,11 +138,31 @@ def write(
         _insert(con, "draft_actions", action_rows)
         _insert(con, "teams", teams)
         _insert(con, "champions", champions)
+        _insert(
+            con,
+            "player_games",
+            [
+                (
+                    p.game_id,
+                    p.team_id,
+                    p.player_id,
+                    p.player_name,
+                    p.champion,
+                    p.role,
+                    p.game_role,
+                    p.source,
+                )  # fmt: skip
+                for p in players
+            ],
+        )
+        con.execute(CHAMPION_ROLES)
         con.execute("commit")
 
 
 def _insert(con: duckdb.DuckDBPyConnection, table: str, rows: list[tuple]) -> None:
+    """Bulk insert: one list per column, expanded with unnest (executemany is row by row)."""
     if not rows:
         return
-    placeholders = ", ".join("?" * len(rows[0]))
-    con.executemany(f"insert into {table} values ({placeholders})", rows)
+    columns = [list(col) for col in zip(*rows, strict=True)]
+    selects = ", ".join(f"unnest(${i + 1})" for i in range(len(columns)))
+    con.execute(f"insert into {table} select {selects}", columns)
