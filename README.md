@@ -30,6 +30,7 @@ Coaches track this today in spreadsheets, by hand, between games and under time 
 | Shows which champions are locked for each team at any point | Done |
 | HTTP API for the full series lifecycle | Done |
 | Data pipeline: GRID feeds → validated drafts in a local DuckDB warehouse | Done |
+| Feature pipeline: champion strength, team Elo, team pools, as of each game | Done |
 | Win-probability model for drafts, trained on pro match data | Planned |
 | Opponent pick model, from their pools and tendencies | Planned |
 | **Series planner:** which champions to use now and which to save, with the cost of each | Planned |
@@ -150,7 +151,7 @@ src/fearless/
   draft.py        Fearless rules engine (immutable series state)
   api.py          FastAPI app
   ingest/         GRID feeds → validated drafts → DuckDB warehouse
-  features/       Feature pipeline                      (planned)
+  features/       As-of features: champion strength, Elo, team pools
   models/         Win and pick models, training, eval   (planned)
   planner/        Series planner                        (planned)
   explain/        LLM explanation layer                 (planned)
@@ -212,6 +213,17 @@ It reads every series feed, rebuilds each game's 20-step draft (applying undo ev
 skipped bans), replays each series through the Fearless engine, and stores series, games, draft
 actions, teams and champions. Each game gets a status: `ok`, `unverified`, `no_draft`, `malformed`
 or `rule_violation`. On the full dataset: 1,732 games `ok`, 8 excluded.
+
+Then build the features (about 7 seconds):
+
+```bash
+uv run fearless-features
+```
+
+It walks every game in date order and records, as of just before each game, champion strength
+(time-decayed, win rate smoothed toward 50%), team Elo, and each team's champion pool. It also
+writes "current" snapshots for the planner and scouting, and reports how well Elo alone predicts
+winners: the baseline every model must beat.
 
 Match data provided by GRID. League of Legends is a trademark of Riot Games, Inc. Fearless Planner
 is not endorsed by Riot Games and follows [Riot's developer policies](https://developer.riotgames.com/policies/general).

@@ -67,13 +67,25 @@ flowchart LR
 - Code: `feed.py` (stream one feed, extract draft actions), `drafts.py` (align to 20 steps, replay
   through the engine, status per game), `warehouse.py` (DuckDB), `__main__.py` (CLI, parallel scan).
 
-### 2. Feature pipeline (`src/fearless/features/`)
+### 2. Feature pipeline (`src/fearless/features/`) **(built)**
 - **Champion strength per patch:** pick, ban and win rates with smoothing for small samples.
 - **Team and player pools:** what each team and player plays, weighted towards recent games.
 - **Synergy and counters:** pairwise win-rate lift for same-team and opposite-team champions.
 - **Team strength:** Elo-style rating, so the model separates "good draft" from "good team".
 - **Opponent tendencies:** first-pick priorities, ban targets, and what they save for later games.
 - Every feature is computed **as of** the game date (only earlier games are used), to avoid leakage.
+
+Built so far (`uv run fearless-features`):
+- `state.FeatureState`: one chronological pass; time-decayed counters (champions: 60-day half-life,
+  teams: 120 days), win rates smoothed toward 50% (10-game prior), Elo (K = 32).
+  `build.iter_with_state` yields each game with the state *before* it: the only way training rows
+  are built, so leakage is structurally impossible (and tested).
+- Tables: `game_features` (Elo, series score, Fearless locks so far), `pick_features` (per pick:
+  champion strength, the team's history with it, how much the opponent bans/plays it),
+  `champion_snapshot`, `team_snapshot`, `team_pool_snapshot` (state after the last game).
+- **Baseline:** Elo alone predicts the winner in 65.7% of games (log loss 0.631 vs 0.693 for a coin
+  flip; 1,478 games where both teams had 10+ prior games). The win model must beat this.
+- Not built yet: synergy and counter pairs (sparse with 1,741 games; revisit in the win model).
 
 ### 3. Training (`src/fearless/models/`)
 Two models:

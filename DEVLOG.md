@@ -3,6 +3,24 @@
 Newest first. Each entry: what was done, what was decided and why, and what's next.
 A new session should read this, then [TODO.md](TODO.md).
 
+## 2026-12-18 (late night): feature pipeline (branch `feat/features`, from `feat/ingestion`)
+
+- `feat/ingestion` not merged yet, so `feat/features` branches from it.
+- New package `src/fearless/features/` and command `uv run fearless-features` (about 7 s).
+  One chronological pass; features read *before* each game is applied (tested).
+- Champion strength: time-decayed (60-day half-life), win rate smoothed toward 50% (10-game prior).
+  Team pools: 120-day half-life. Elo K = 32. All configurable via CLI flags (tuning belongs to the
+  win-model branch, on a time-based split).
+- Output: `game_features` (1,734), `pick_features` (17,340), snapshots (156 champions, 45 teams,
+  3,854 team-champion pairs).
+- **Baseline: Elo alone = 65.7% accuracy, log loss 0.631** (coin flip 0.693), 1,478 games.
+- Sanity checks that match how the game works:
+  - Comfort picks: champions the team hasn't played recently win 47.6%; 2–5 recent games: 52.2%.
+  - **Fearless visible in the data:** "new" picks rise from 21.5% of picks in game 1 to 31.3% in game 5.
+  - Cloud9 Kia: Elo 1,599 after 142 games; top pool Ezreal, Orianna, Rumble, K'Sante.
+- Bug found by tests: smoothing divided by zero with no history and no prior; now returns 50%.
+- 7 new tests (44 total).
+
 ## 2026-12-18 (night): ingestion pipeline (branch `feat/ingestion`)
 
 - Workflow change: one branch per feature from now on; CI runs on every branch push; the user merges PRs.

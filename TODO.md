@@ -36,7 +36,8 @@ Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). History: [DEVLOG.md]
 - [x] Ingestion with validation against the rules engine (DuckDB for now; Postgres later if the API needs it)
 - [ ] Check the one champion name in drafts that isn't in `meta/characters.csv` (156 vs 155)
 - [ ] Add `postgres` and `mlflow` to docker-compose
-- [ ] Feature pipeline v1: champion stats per patch, team pools, Elo
+- [x] Feature pipeline v1: champion strength (time-decayed), team pools, Elo, as-of each game (branch `feat/features`)
+- [x] Baseline: Elo alone = 65.7% accuracy, log loss 0.631
 - [ ] Win model baseline (logistic regression), time-based split, log loss + calibration
 - [ ] MLflow tracking for every run
 
