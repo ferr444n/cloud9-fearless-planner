@@ -16,6 +16,7 @@ dependencies = [
 [project.scripts]
 fearless-ingest = "fearless.ingest.__main__:main"
 fearless-features = "fearless.features.__main__:main"
+fearless-train-win = "fearless.models.__main__:main"
 
 [dependency-groups]
 dev = [
@@ -23,6 +24,16 @@ dev = [
     "httpx>=0.27",
     "ruff>=0.6",
 ]
+ml = [
+    "joblib>=1.6.0",
+    "mlflow>=3.18.2",
+    "pandas>=3.1.2",
+    "scikit-learn>=1.10.0",
+]
+
+[tool.uv]
+# Development gets everything; the API Docker image installs no groups (see Dockerfile)
+default-groups = ["dev", "ml"]
 
 [build-system]
 requires = ["hatchling"]

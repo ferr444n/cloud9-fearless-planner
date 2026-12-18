@@ -20,7 +20,7 @@ stl-hackathon-2026-grid-starter/
 data/*
 !data/.gitkeep
 # Trained models are derived from the data: the license forbids publishing them
-models/
+/models/
 mlruns/
 *.pkl
 *.joblib
