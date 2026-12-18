@@ -29,6 +29,7 @@ Coaches track this today in spreadsheets, by hand, between games and under time 
 | Supports the 2026 First Selection rule (red side can draft first) | Done |
 | Shows which champions are locked for each team at any point | Done |
 | HTTP API for the full series lifecycle | Done |
+| Data pipeline: GRID feeds → validated drafts in a local DuckDB warehouse | Done |
 | Win-probability model for drafts, trained on pro match data | Planned |
 | Opponent pick model, from their pools and tendencies | Planned |
 | **Series planner:** which champions to use now and which to save, with the cost of each | Planned |
@@ -148,7 +149,7 @@ in the data was played under hard Fearless rules.
 src/fearless/
   draft.py        Fearless rules engine (immutable series state)
   api.py          FastAPI app
-  ingest/         Data loading and validation           (planned)
+  ingest/         GRID feeds → validated drafts → DuckDB warehouse
   features/       Feature pipeline                      (planned)
   models/         Win and pick models, training, eval   (planned)
   planner/        Series planner                        (planned)
@@ -200,6 +201,17 @@ git sparse-checkout set lol meta
 ```
 
 The code looks for it at `../stl-hackathon-2026-grid-starter`; set `STL_DATA_DIR` to use another path.
+
+Build the local warehouse (about 15 seconds; written to `data/warehouse.duckdb`, which git ignores):
+
+```bash
+uv run fearless-ingest
+```
+
+It reads every series feed, rebuilds each game's 20-step draft (applying undo events and filling in
+skipped bans), replays each series through the Fearless engine, and stores series, games, draft
+actions, teams and champions. Each game gets a status: `ok`, `unverified`, `no_draft`, `malformed`
+or `rule_violation`. On the full dataset: 1,732 games `ok`, 8 excluded.
 
 Match data provided by GRID. League of Legends is a trademark of Riot Games, Inc. Fearless Planner
 is not endorsed by Riot Games and follows [Riot's developer policies](https://developer.riotgames.com/policies/general).

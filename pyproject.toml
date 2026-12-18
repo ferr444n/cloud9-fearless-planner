@@ -9,7 +9,12 @@ dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.30",
     "pydantic>=2.8",
+    "zstandard>=0.26.0",
+    "duckdb>=2.0.1",
 ]
+
+[project.scripts]
+fearless-ingest = "fearless.ingest.__main__:main"
 
 [dependency-groups]
 dev = [

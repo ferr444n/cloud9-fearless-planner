@@ -44,7 +44,7 @@ flowchart LR
 
 ## Components
 
-### 1. Ingestion (`src/fearless/ingest/`)
+### 1. Ingestion (`src/fearless/ingest/`) **(built)**
 - Reads GRID files from a separate clone of the starter repo, next to this project
   (`STL_DATA_DIR`, default `../stl-hackathon-2026-grid-starter`). The data is licensed and is never
   committed or copied into this repo.
@@ -60,7 +60,12 @@ flowchart LR
   apply `!` reversal events; the first drafter is the team that makes the **first pick** (a skipped
   first ban makes the first action misleading); skipped bans emit no event, so insert `None` where
   an expected ban is missing.
-- Local exploration can use DuckDB directly on the files; the served stack uses Postgres.
+- Output today: a local DuckDB warehouse (`data/warehouse.duckdb`) with tables `series`, `games`
+  (incl. `first_pick_team_id`, `status`), `draft_actions` (20 rows per game, `null` champion = skipped
+  ban), `teams`, `champions`. Rebuilt from scratch on every run (`uv run fearless-ingest`).
+- The served stack will move to Postgres when the API needs shared storage.
+- Code: `feed.py` (stream one feed, extract draft actions), `drafts.py` (align to 20 steps, replay
+  through the engine, status per game), `warehouse.py` (DuckDB), `__main__.py` (CLI, parallel scan).
 
 ### 2. Feature pipeline (`src/fearless/features/`)
 - **Champion strength per patch:** pick, ban and win rates with smoothing for small samples.
