@@ -87,7 +87,7 @@ Built so far (`uv run fearless-features`):
   flip; 1,478 games where both teams had 10+ prior games). The win model must beat this.
 - Not built yet: synergy and counter pairs (sparse with 1,741 games; revisit in the win model).
 
-### 3. Training (`src/fearless/models/`)
+### 3. Training (`src/fearless/models/`) **(win model built)**
 Two models:
 
 - **Win model:** P(blue wins | both drafts, team strength, patch).
@@ -109,6 +109,27 @@ That is small for predicting wins from drafts, so the win model leans on team st
 smoothed champion priors, and its probabilities will be modest. The pick model has far more
 examples (about 20 draft actions per game, roughly 35,000), so it is the stronger ML component.
 Simple, well-calibrated models will likely beat deep ones; the transformer is a learning exercise.
+
+**Win model results** (`uv run fearless-train-win`, walk-forward by month, 1,154 test games where
+both teams had 10+ prior games):
+
+| Model | Log loss | Brier | Accuracy | Calibration error |
+|---|---:|---:|---:|---:|
+| `elo_raw` (Elo formula) | 0.6288 | 0.2191 | 65.8% | 0.034 |
+| `elo_logistic` | 0.6310 | 0.2195 | 65.1% | 0.029 |
+| `logistic` (Elo + draft + context) | 0.6306 | 0.2194 | 65.3% | 0.027 |
+| `champions` (+ per-champion columns) | 0.6564 | 0.2322 | 61.7% | 0.022 |
+| `boosted` (gradient-boosted trees) | 0.6526 | 0.2277 | 62.7% | 0.059 |
+
+- Regularization is chosen by time-ordered CV inside each training window (`LogisticRegressionCV`
+  + `TimeSeriesSplit`), never on the test month.
+- **Promotion gate:** a model is saved for the planner only if it beats the better Elo model.
+  None does yet.
+- Logistic coefficients (log-odds per SD, + favors blue): Elo +0.65, champion presence −0.12,
+  team win rate with the champion +0.09, comfort +0.085, opponent's ban share +0.085, game number
+  +0.084, champion win rate +0.06, first pick ≈ 0, intercept (blue side) +0.12 ≈ +3 points.
+- Runs tracked in MLflow (`data/mlflow.db`, artifacts in `data/mlartifacts`; both git-ignored).
+- ML libraries live in the `ml` dependency group; the API image installs no groups.
 
 License constraints on models (data license section 3(d)): trained models may be used only inside
 this project and only during the hackathon. Weights are never committed or published.

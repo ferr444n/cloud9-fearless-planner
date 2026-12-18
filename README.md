@@ -31,7 +31,7 @@ Coaches track this today in spreadsheets, by hand, between games and under time 
 | HTTP API for the full series lifecycle | Done |
 | Data pipeline: GRID feeds → validated drafts in a local DuckDB warehouse | Done |
 | Feature pipeline: champion strength, team Elo, team pools, as of each game | Done |
-| Win-probability model for drafts, trained on pro match data | Planned |
+| Win-probability model for drafts, evaluated walk-forward and tracked in MLflow | Evaluated: drafts add little beyond team strength (see below) |
 | Opponent pick model, from their pools and tendencies | Planned |
 | **Series planner:** which champions to use now and which to save, with the cost of each | Planned |
 | Plain-language explanations of each recommendation | Planned |
@@ -152,7 +152,7 @@ src/fearless/
   api.py          FastAPI app
   ingest/         GRID feeds → validated drafts → DuckDB warehouse
   features/       As-of features: champion strength, Elo, team pools
-  models/         Win and pick models, training, eval   (planned)
+  models/         Win models, walk-forward evaluation, MLflow tracking
   planner/        Series planner                        (planned)
   explain/        LLM explanation layer                 (planned)
 web/              Coach web UI                          (planned)
@@ -224,6 +224,30 @@ It walks every game in date order and records, as of just before each game, cham
 (time-decayed, win rate smoothed toward 50%), team Elo, and each team's champion pool. It also
 writes "current" snapshots for the planner and scouting, and reports how well Elo alone predicts
 winners: the baseline every model must beat.
+
+Then evaluate the win models (about 15 seconds):
+
+```bash
+uv run fearless-train-win            # tracks runs in data/mlflow.db
+uv run mlflow ui --backend-store-uri sqlite:///data/mlflow.db   # browse them
+```
+
+Each model is trained on all games before a month and tested on that month, for every month
+(walk-forward), so results reflect predicting games the model has never seen. Results so far:
+
+| Model | Log loss | Accuracy |
+|---|---:|---:|
+| Elo formula (no training) | **0.629** | **65.8%** |
+| Logistic regression: Elo + draft + context | 0.631 | 65.3% |
+| Logistic regression + one column per champion | 0.656 | 61.7% |
+| Gradient-boosted trees | 0.653 | 62.7% |
+| Coin flip | 0.693 | 50% |
+
+With about 1,700 pro games, **who plays matters far more than what they draft**: draft features
+don't measurably improve on team strength, and richer models overfit. A model is only promoted
+for the planner if it beats Elo, so none is yet. The logistic model's coefficients still show how
+drafts tilt a game: comfort picks and champions the opponent usually bans help; blue side is worth
+about 3 points; drafting first is worth about nothing.
 
 Match data provided by GRID. League of Legends is a trademark of Riot Games, Inc. Fearless Planner
 is not endorsed by Riot Games and follows [Riot's developer policies](https://developer.riotgames.com/policies/general).

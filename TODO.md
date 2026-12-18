@@ -38,13 +38,14 @@ Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). History: [DEVLOG.md]
 - [ ] Add `postgres` and `mlflow` to docker-compose
 - [x] Feature pipeline v1: champion strength (time-decayed), team pools, Elo, as-of each game (branch `feat/features`)
 - [x] Baseline: Elo alone = 65.7% accuracy, log loss 0.631
-- [ ] Win model baseline (logistic regression), time-based split, log loss + calibration
-- [ ] MLflow tracking for every run
+- [x] Win models evaluated walk-forward (log loss, Brier, accuracy, calibration); none beats Elo (branch `feat/win-model`)
+- [x] MLflow tracking for every run (`data/mlflow.db`)
+- [ ] **Decide:** how the planner scores drafts given the win-model result (see DEVLOG Dec 18 win model)
 
 ## Holiday buffer (Dec 24–26)
 
 ## Phase 2: core product (Dec 27 – Jan 2)
-- [ ] Win model v2 (LightGBM + synergy/counter features)
+- [ ] Win model v2: tune Elo (K, home-region, season reset) and revisit draft features; boosted trees already tried
 - [ ] Pick model (opponent simulation)
 - [ ] Series planner: current-game scoring + Monte Carlo over remaining games
 - [ ] Planner: First Selection advice (side vs. first pick) for the team with priority

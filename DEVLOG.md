@@ -3,6 +3,26 @@
 Newest first. Each entry: what was done, what was decided and why, and what's next.
 A new session should read this, then [TODO.md](TODO.md).
 
+## 2026-12-18 (win model): branch `feat/win-model`, from `feat/features`
+
+- No `gh` and no GitHub token on this machine (installing the GitHub CLI was blocked), so pull requests are
+  opened through prefilled GitHub links that the user clicks.
+- New `src/fearless/models/` (`dataset.py`, `evaluate.py`, `win.py`) and `uv run fearless-train-win`.
+- ML libraries (scikit-learn, pandas, MLflow, joblib) in a separate `ml` group; default for dev, never in
+  the API image (`uv sync --no-default-groups` in the Dockerfile). CI installs all groups.
+- **Walk-forward evaluation** by month, all models scored on the same 1,154 games:
+  Elo formula 0.6288 / 65.8%; logistic (Elo + draft + context) 0.6306 / 65.3%; per-champion columns
+  0.6564; boosted trees 0.6526. **No model beats Elo**; the promotion gate saved nothing.
+- Fair attempts made before accepting it: per-champion features, regularization picked by time-ordered CV
+  inside each training window. Both noted in ARCHITECTURE.
+- Interpretation: with ~1,700 games, team strength dominates; drafts tilt games only slightly.
+  Coefficients: comfort and "picks the opponent usually bans" help; blue side ≈ +3 points; first pick ≈ 0.
+- MLflow: runs in `data/mlflow.db` (sqlite), artifacts in `data/mlartifacts`.
+- Bug caught: `.gitignore` rule `models/` hid `src/fearless/models/`; now `/models/`.
+- 6 new tests (50 total). sklearn 1.10 warns about its own internal use of `C`; filtered in the CLI.
+- **Open decision for the planner:** use the logistic model's draft coefficients to *rank* options within a
+  game (team strength is fixed within a game), while being honest that the effects are small.
+
 ## 2026-12-18 (late night): feature pipeline (branch `feat/features`, from `feat/ingestion`)
 
 - `feat/ingestion` not merged yet, so `feat/features` branches from it.
