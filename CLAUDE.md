@@ -13,6 +13,9 @@ Read first: [DEVLOG.md](DEVLOG.md) (history and decisions), [TODO.md](TODO.md) (
 - `uv run uvicorn fearless.api:app --reload`: dev server (docs at /docs)
 - `docker compose up --build`: full stack
 
+- Data pipeline, in order: `uv run fearless-ingest`, `fearless-features`, `fearless-train-win`,
+  `fearless-train-picks` (about 6 minutes)
+
 ## Data (licensed: read before touching it)
 - GRID data lives in a separate clone **next to** this repo: `../stl-hackathon-2026-grid-starter`,
   overridable with the `STL_DATA_DIR` env var. Never copy it into this repo.

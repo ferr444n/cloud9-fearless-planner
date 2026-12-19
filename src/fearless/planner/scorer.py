@@ -200,7 +200,8 @@ class DraftScorer:
         fits = {}
         current = roles.assign(picked)[0] if roles is not None else {}
         if roles is not None:
-            fits = {c: roles.fit(picked, c, role) for c in candidates}
+            slots = roles.slots(picked)
+            fits = {c: roles.fit(picked, c, role, slots) for c in candidates}
             candidates = {c for c, f in fits.items() if f is not None}
         base = self.base_log_odds(team, opponent, side)
         p0 = _sigmoid(base)

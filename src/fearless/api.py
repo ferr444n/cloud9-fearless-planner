@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from fearless.draft import DraftError, FearlessMode, Series
 from fearless.ingest import config
+from fearless.planner.predict import PickPredictor
 from fearless.planner.scorer import DraftScorer
 
 
@@ -196,4 +197,35 @@ def recommendations(
         team, opponent, candidates, side=side, limit=limit, picked=picked,
         role=role.value if role else None,
     )  # fmt: skip
+    return asdict(result)
+
+
+@cache
+def get_predictor() -> PickPredictor:
+    """Load the pick/ban model once (after fearless-ingest, -features and -train-picks)."""
+    return PickPredictor.from_files(config.pick_model_path(), config.warehouse_path())
+
+
+def _predictor() -> PickPredictor:
+    try:
+        return get_predictor()
+    except (FileNotFoundError, OSError) as e:
+        raise HTTPException(
+            503,
+            "pick model not available: run fearless-ingest, fearless-features and "
+            "fearless-train-picks first",
+        ) from e
+
+
+@app.get("/series/{series_id}/predictions")
+def predictions(series_id: str, team: str, limit: int = Query(10, ge=1, le=200)) -> dict:
+    """What `team` is likely to pick or ban at its next step (usually asked about the opponent)."""
+    s = _get(series_id)
+    if team not in (s.team_a, s.team_b):
+        raise HTTPException(422, f"unknown team {team!r}")
+    if s.current_game is None:
+        raise HTTPException(409, "no game in progress")
+    result = _predictor().predict(s, team, limit=limit)
+    if result is None:
+        raise HTTPException(409, f"{team} has no picks or bans left in this game")
     return asdict(result)

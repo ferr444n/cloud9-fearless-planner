@@ -21,6 +21,12 @@ def scorer_path() -> Path:
     return Path(env) if env else REPO_ROOT / "data" / "models" / "draft_scorer.json"
 
 
+def pick_model_path() -> Path:
+    """Pick/ban model weights: `FEARLESS_PICK_MODEL`, or `data/models/pick_model.json`."""
+    env = os.environ.get("FEARLESS_PICK_MODEL")
+    return Path(env) if env else REPO_ROOT / "data" / "models" / "pick_model.json"
+
+
 def warehouse_path() -> Path:
     """The DuckDB file: `FEARLESS_WAREHOUSE`, or `data/warehouse.duckdb` (git-ignored)."""
     env = os.environ.get("FEARLESS_WAREHOUSE")

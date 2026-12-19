@@ -43,34 +43,55 @@ class RoleModel:
         taken = set(self.assign(picks)[0].values())
         return [r for r in ROLES if r not in taken]
 
-    def fit(self, picks: list[str], candidate: str, role: str | None = None) -> RoleFit | None:
-        """The role `candidate` takes next to `picks`, or None if it would play off-role.
+    def slots(self, picks: list[str]) -> dict[str, tuple[float, dict[str, str]]]:
+        """For each role a new champion could take: the best assignment of `picks` to the
+        other roles, and its log-probability. Computed once per draft state, then `fit` is cheap.
 
-        With `role`, only that role is allowed for the candidate.
+        Picks may move to make room, but only to roles they really play (or already hold).
         """
         if len(picks) >= len(ROLES):
-            return None
-        options = [role] if role else list(ROLES)
+            return {}
         current = self.assign(picks)[0]
 
         def allowed(champion: str, r: str) -> bool:
-            # Picks may move to make room, but only to roles they really play.
             return current.get(champion) == r or self.share(champion, r) >= MIN_ROLE_SHARE
 
+        out = {}
+        for r in ROLES:
+            assignment, score = _assign_within(self, picks, [x for x in ROLES if x != r], allowed)
+            if score > -math.inf:
+                out[r] = (score, assignment)
+        return out
+
+    def fit(
+        self,
+        picks: list[str],
+        candidate: str,
+        role: str | None = None,
+        slots: dict[str, tuple[float, dict[str, str]]] | None = None,
+    ) -> RoleFit | None:
+        """The role `candidate` takes next to `picks`, or None if it would play off-role.
+
+        With `role`, only that role is allowed for the candidate. Pass `slots(picks)` when
+        fitting many candidates against the same picks.
+        """
+        slots = self.slots(picks) if slots is None else slots
         best = None
-        for r in options:
-            if self.share(candidate, r) < MIN_ROLE_SHARE:
+        for r, (score, assignment) in slots.items():
+            if role and r != role:
                 continue
-            rest = [x for x in ROLES if x != r]
-            if len(picks) > len(rest):
+            share = self.share(candidate, r)
+            if share < MIN_ROLE_SHARE:
                 continue
-            assignment, score = _assign_within(self, picks, rest, allowed)
-            if score == -math.inf:
-                continue
-            score += math.log(self.share(candidate, r))
-            if best is None or score > best[0]:
-                best = (score, RoleFit(r, self.share(candidate, r), {**assignment, candidate: r}))
+            total = score + math.log(share)
+            if best is None or total > best[0]:
+                best = (total, RoleFit(r, share, {**assignment, candidate: r}))
         return best[1] if best else None
+
+    def add(self, champion: str, role: str, games: float = 1.0) -> None:
+        """Count a game (used to build role shares as of a date, game by game)."""
+        by_role = self.games.setdefault(champion, {})
+        by_role[role] = by_role.get(role, 0.0) + games
 
 
 def _assign_within(

@@ -721,6 +721,7 @@ default-groups = ["dev", "ml"]
 dependencies = [
     { name = "duckdb" },
     { name = "fastapi" },
+    { name = "numpy" },
     { name = "pydantic" },
     { name = "uvicorn", extra = ["standard"] },
     { name = "zstandard" },
@@ -737,12 +738,14 @@ ml = [
     { name = "mlflow" },
     { name = "pandas" },
     { name = "scikit-learn" },
+    { name = "scipy" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "duckdb", specifier = ">=2.0.1" },
     { name = "fastapi", specifier = ">=0.115" },
+    { name = "numpy", specifier = ">=2.5.5" },
     { name = "pydantic", specifier = ">=2.8" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30" },
     { name = "zstandard", specifier = ">=0.26.0" },
@@ -759,6 +762,7 @@ ml = [
     { name = "mlflow", specifier = ">=3.18.2" },
     { name = "pandas", specifier = ">=3.1.2" },
     { name = "scikit-learn", specifier = ">=1.10.0" },
+    { name = "scipy", specifier = ">=1.18.1" },
 ]
 
 [[package]]

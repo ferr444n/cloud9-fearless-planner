@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 import time
 import warnings
@@ -20,6 +19,7 @@ import joblib
 
 from fearless.ingest import config
 from fearless.models import dataset
+from fearless.models.tracking import start_mlflow
 from fearless.models.win import (
     ELO_MODELS,
     calibration_table,
@@ -29,20 +29,6 @@ from fearless.models.win import (
     fit_final,
     logistic_coefficients,
 )
-
-
-def _mlflow(enabled: bool, data_dir: Path):
-    if not enabled:
-        return None
-    os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")
-    import mlflow
-
-    mlflow.set_tracking_uri(f"sqlite:///{data_dir / 'mlflow.db'}")
-    name = "win-model"
-    if mlflow.get_experiment_by_name(name) is None:
-        mlflow.create_experiment(name, artifact_location=(data_dir / "mlartifacts").as_uri())
-    mlflow.set_experiment(name)
-    return mlflow
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -65,7 +51,7 @@ def main(argv: list[str] | None = None) -> int:
     results = evaluate_all(df, args.min_train_games)
     by_name = {r.name: r for r in results}
     data_dir = args.warehouse.parent
-    mlflow = _mlflow(not args.no_mlflow, data_dir)
+    mlflow = start_mlflow("win-model", data_dir) if not args.no_mlflow else None
 
     print(f"Walk-forward evaluation on {results[0].metrics.games} games "
           f"({df['month'].min()} – {df['month'].max()}, monthly folds):")  # fmt: skip
