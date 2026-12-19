@@ -23,9 +23,10 @@ const board = (changes: Partial<Board> = {}): Board => ({
   can_undo: true,
   past: [],
   sides: { blue: "Alpha", red: "Beta", first: "Alpha" },
-  cells: [{ step: 1, side: "blue", kind: "ban", champion: null, role: null, state: "now" }],
+  cells: [{ step: 1, side: "blue", kind: "ban", champion: null, role: null, state: "now", points: null }],
   turn: { team: "Alpha", kind: "ban", step: 1 },
-  win_chance: 55,
+  win_chance: { before: 55, now: 57.4 },
+  check: { games: 1154, proven: false },
   ours: null,
   theirs: null,
   champions: [
@@ -106,6 +107,31 @@ test("a change on another screen appears by itself", async () => {
   current = board({ version: "v2", turn: { team: "Beta", kind: "ban", step: 2 } });
   await act(() => vi.advanceTimersByTimeAsync(2100));
   await waitFor(() => expect(screen.getByText("Beta bans")).toBeTruthy());
+});
+
+test("suggestions show their reasons, the first one without a click", async () => {
+  const row = (name: string, fact: string) => ({
+    champion: name,
+    role: "Mid",
+    chance: null,
+    points: 2.5,
+    note: "",
+    why: [{ text: fact, points: 1.5 }],
+  });
+  const rows = [row("Azir", "Alpha won 6 of 8"), row("Viktor", "Alpha won 3 of 4")];
+  current = board({ ours: { title: "Our best picks", help: "", rows, clickable: true, empty: "" } });
+  open();
+  expect(await screen.findByText("Alpha won 6 of 8")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Why Viktor" }));
+  expect(screen.getByText("Alpha won 3 of 4")).toBeTruthy();
+  expect(screen.queryByText("Alpha won 6 of 8")).toBeNull();
+  expect(sent).toEqual([]); // looking at reasons never picks
+});
+
+test("win chance shows what the picks changed, and how far to trust it", async () => {
+  open();
+  expect((await screen.findByText(/before the draft/)).textContent).toContain("+2.4 points");
+  expect(screen.getByText(/didn't clearly predict winners better/)).toBeTruthy();
 });
 
 test("without models any name can be typed", async () => {

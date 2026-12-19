@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { api, type SeriesSummary } from "./api";
-import { Choice, TeamLogo } from "./parts";
+import { Choice, EventCredit } from "./parts";
 
 function TeamField(props: {
   label: string;
@@ -11,8 +11,6 @@ function TeamField(props: {
   return (
     <label className="field">
       {props.label}
-      <span className="team-input">
-        {props.value && <TeamLogo team={props.value} />}
         {!props.teams || props.teams.length ? (
           <select
             required
@@ -33,7 +31,6 @@ function TeamField(props: {
             onChange={(e) => props.onChange(e.target.value)}
           />
         )}
-      </span>
     </label>
   );
 }
@@ -72,6 +69,7 @@ export function Home({ go }: { go: (path: string) => void }) {
 
   return (
     <main className="home">
+      <EventCredit />
       <form onSubmit={start}>
         <h1>Plan a Fearless series</h1>
         <p className="help">
@@ -109,13 +107,11 @@ export function Home({ go }: { go: (path: string) => void }) {
                     go(`/board/${s.id}?us=a`);
                   }}
                 >
-                  <TeamLogo team={s.team_a} />
                   <span>{s.team_a}</span>
                   <b>
                     {s.score[0]}–{s.score[1]}
                   </b>
                   <span>{s.team_b}</span>
-                  <TeamLogo team={s.team_b} />
                 </a>
               </li>
             ))}

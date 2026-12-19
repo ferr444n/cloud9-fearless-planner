@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from fearless.draft import DraftError, FearlessMode, Series
 from fearless.ingest import config
+from fearless.planner.odds import series_odds
 from fearless.planner.predict import PickPredictor
 from fearless.planner.scorer import DraftScorer
 from fearless.web.board import version
@@ -211,11 +212,13 @@ def recommendations(
     side = game.side_of(team).value if game else None
     picked = list(game.picks(team)) if game else []
     candidates = s.available(team, frozenset(scorer.snapshot.champions))
+    odds = series_odds(scorer, s, team)
     result = scorer.rank(
         team, opponent, candidates, side=side, limit=limit, picked=picked,
-        role=role.value if role else None,
+        role=role.value if role else None, draft_log_odds=odds.log_odds if odds else 0.0,
     )  # fmt: skip
-    return asdict(result)
+    now = odds.now if odds else result.base_win_probability
+    return asdict(result) | {"win_probability_now": round(now, 3)}
 
 
 @cache

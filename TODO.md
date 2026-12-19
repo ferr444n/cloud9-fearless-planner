@@ -55,7 +55,9 @@ Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). History: [DEVLOG.md]
 - [ ] Move API storage from memory to Postgres
 - [x] Web UI v1 for coaches: draft board + recommendations + opponent predictions, first HTML and CSS only (branch `feat/web-ui`)
 - [x] UI rebuilt in React and TypeScript, with champion images and team logos (branch `feat/react-ui`)
-- [ ] Before the public demo or video: permission for team logos (ask Cloud9 and the organizers), or leave them out
+- [x] Reasons behind each suggestion, and a win chance for the draft (branch `feat/draft-odds`)
+- [ ] Before the public demo or video: permission for the Cloud9 and JetBrains logos, or leave them out
+- [ ] Try features the draft score lacks: matchups, synergy, player on champion (keep only if they pass the check)
 - [ ] Accounts also need CSRF protection on the forms
 - [ ] Accounts and permissions, after the UI: coach (tied to one team) and admin (every team against every team)
 

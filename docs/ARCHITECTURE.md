@@ -220,6 +220,11 @@ Answers "what should we pick now, and what should we save?"
 - **One server:** FastAPI serves the built app (`web/dist`). A strict CSP only allows files and requests
   from our own address. The Docker image builds the app in a Node stage.
 - **Images:** `fearless-assets` stores them in `data/assets/`. Without them the app shows initials.
+- **Win chance (`planner/odds.py`):** Elo and side, then each pick adds its log-odds against the average
+  champion that fitted at that moment. `rank` uses the same comparison, so a suggestion's points are
+  what the pick then adds. `fearless-check-draft` tests it on past games: no clear gain over Elo, and
+  the board says so.
+- **Reasons (`planner/explain.py`):** plain season records next to the points of each feature.
 - "Worth banning" = P(opponent picks it next) × win points it gives them. This ordering is a
   heuristic: the two parts are evaluated separately, their product is not.
 - Next: opponent scouting page (pools, tendencies, what they have left), accounts.

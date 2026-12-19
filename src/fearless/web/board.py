@@ -9,6 +9,8 @@ from dataclasses import asdict, dataclass, field
 from zlib import crc32
 
 from fearless.draft import DRAFT_ORDER, Game, Series
+from fearless.planner.explain import Fact, facts
+from fearless.planner.odds import DraftOdds, series_odds
 from fearless.planner.predict import PickPredictor, next_step_for
 from fearless.planner.roles import MIN_ROLE_SHARE, ROLES
 from fearless.planner.scorer import DraftScorer
@@ -38,6 +40,7 @@ class Cell:
     champion: str | None
     role: str | None
     state: str  # done | now | next
+    points: float | None = None  # win chance points this pick gave the team that made it
 
 
 @dataclass(frozen=True)
@@ -49,6 +52,7 @@ class Row:
     chance: int | None = None  # percent: how likely the team is to do it
     points: float | None = None  # win chance points against an average pick
     note: str = ""
+    why: list[Fact] = field(default_factory=list)  # the records behind the points
 
 
 @dataclass(frozen=True)
@@ -76,7 +80,15 @@ def _other(s: Series, team: str) -> str:
     return s.team_b if team == s.team_a else s.team_a
 
 
-def draft_cells(game: Game, roles: dict[str, str]) -> list[Cell]:
+def draft_cells(
+    game: Game, roles: dict[str, str], us: str = "", odds: DraftOdds | None = None
+) -> list[Cell]:
+    # Effects are from our side; a pick's own points are from the side of the team that made it
+    points = (
+        {p.step: round(p.points if p.team == us else -p.points, 1) for p in odds.picks}
+        if odds
+        else {}
+    )
     cells = []
     for i, (slot, action) in enumerate(DRAFT_ORDER):
         done = i < len(game.actions)
@@ -89,6 +101,7 @@ def draft_cells(game: Game, roles: dict[str, str]) -> list[Cell]:
                 champion=champion,
                 role=ROLE_NAMES.get(roles.get(champion, "")) if action.value == "pick" else None,
                 state="done" if done else "now" if i == len(game.actions) else "next",
+                points=points.get(i + 1),
             )
         )
     return cells
@@ -107,7 +120,11 @@ def _note(reasons: dict[str, float], moves: dict[str, str]) -> str:
 
 
 def our_panel(
-    s: Series, us: str, scorer: DraftScorer | None, predictor: PickPredictor | None
+    s: Series,
+    us: str,
+    scorer: DraftScorer | None,
+    predictor: PickPredictor | None,
+    odds: DraftOdds | None = None,
 ) -> Panel | None:
     """Our next action: best picks, or the opponent's likely picks when we are banning."""
     game = s.current_game
@@ -125,12 +142,16 @@ def our_panel(
         return scorer.rank(
             team, _other(s, team), s.available(team, names), side=game.side_of(team).value,
             limit=limit, picked=game.picks(team),
+            draft_log_odds=(odds.log_odds if team == us else -odds.log_odds) if odds else 0.0,
         ).options  # fmt: skip
+
+    def why(team: str, o) -> list[Fact]:
+        return facts(scorer.snapshot, team, _other(s, team), o.champion, o.reasons)
 
     if kind == "pick":
         rows = [
             Row(o.champion, ROLE_NAMES.get(o.role), points=o.win_points,
-                note=_note(o.reasons, o.moves))
+                note=_note(o.reasons, o.moves), why=why(us, o))
             for o in ranked(us, OPTIONS_SHOWN)
         ]  # fmt: skip
         return Panel(
@@ -156,6 +177,7 @@ def our_panel(
             ROLE_NAMES.get(p.role),
             chance=round(p.probability * 100),
             points=value[p.champion].win_points,
+            why=why(them, value[p.champion]),
         )
         for _, p in sorted(threats, key=lambda t: -t[0])[:OPTIONS_SHOWN]
     ]
@@ -228,6 +250,7 @@ def board(s: Series, us: str, scorer: DraftScorer | None, predictor: PickPredict
     }
     if game is None:
         return view
+    odds = series_odds(scorer, s, us) if scorer else None
     role_model = scorer.snapshot.roles if scorer else None
     roles: dict[str, str] = {}
     if role_model:
@@ -235,16 +258,19 @@ def board(s: Series, us: str, scorer: DraftScorer | None, predictor: PickPredict
             roles |= role_model.assign(list(game.picks(team)))[0]
     view |= {
         "sides": {"blue": game.blue_team, "red": game.red_team, "first": game.first_pick_team},
-        "cells": [asdict(c) for c in draft_cells(game, roles)],
+        "cells": [asdict(c) for c in draft_cells(game, roles, us, odds)],
     }
     if scorer:
-        odds = scorer.rank(us, them, set(), side=game.side_of(us).value)
-        view["win_chance"] = round(odds.base_win_probability * 100)
+        view["win_chance"] = {
+            "before": round(odds.start * 100, 1),
+            "now": round(odds.now * 100, 1),
+        }
     if game.next_step is None:
         return view
     slot, action = game.next_step
     team = game.drafter(slot)
-    ours, theirs = our_panel(s, us, scorer, predictor), their_panel(s, us, predictor)
+    ours = our_panel(s, us, scorer, predictor, odds)
+    theirs = their_panel(s, us, predictor)
     names = sorted(scorer.snapshot.champions) if scorer else []
     used = game.used_champions()
     # For a ban, "locked" means the opponent can't pick it, so banning it would be wasted.

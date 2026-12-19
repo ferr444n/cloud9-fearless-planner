@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 import { type Images, key } from "./api";
 
-export const ImagesContext = createContext<Images>({ champions: {}, teams: {} });
+export const ImagesContext = createContext<Images>({ champions: {}, event: {} });
 
 /** A champion's picture. The name is always written next to it, so it has no alt text. */
 export function Portrait({ name, kind = "icon" }: { name: string; kind?: "icon" | "tile" }) {
@@ -16,19 +16,28 @@ export function Portrait({ name, kind = "icon" }: { name: string; kind?: "icon" 
   );
 }
 
-const initials = (team: string) => {
-  const words = team.split(/[\s.]+/).filter(Boolean);
-  return words.length > 1 ? words.slice(0, 2).map((w) => w[0]).join("") : team.slice(0, 2);
-};
-
-export function TeamLogo({ team }: { team: string }) {
-  const src = useContext(ImagesContext).teams[key(team)];
+/** Who the app was made for. Written as text unless the logos were downloaded. */
+export function EventCredit() {
+  const { cloud9, jetbrains } = useContext(ImagesContext).event;
   return (
-    <span className="logo" aria-hidden="true">
-      {src ? <img src={src} alt="" /> : initials(team).toUpperCase()}
-    </span>
+    <p className="event">
+      <span className="sr">Made for the </span>
+      {cloud9 && jetbrains ? (
+        <>
+          <img src={cloud9} alt="Cloud9" />
+          <span aria-hidden="true">×</span>
+          <img src={jetbrains} alt="JetBrains" />
+        </>
+      ) : (
+        "Cloud9 × JetBrains"
+      )}
+      <span className="sr"> hackathon</span>
+    </p>
   );
 }
+
+export const signed = (points: number) =>
+  `${points > 0 ? "+" : points < 0 ? "−" : ""}${Math.abs(points).toFixed(1)}`;
 
 export interface Option<T> {
   value: T;

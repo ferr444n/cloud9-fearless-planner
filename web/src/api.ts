@@ -11,6 +11,7 @@ export interface Cell {
   champion: string | null;
   role: string | null;
   state: "done" | "now" | "next";
+  points: number | null;
 }
 
 export interface Row {
@@ -19,6 +20,7 @@ export interface Row {
   chance: number | null;
   points: number | null;
   note: string;
+  why: { text: string; points: number }[];
 }
 
 export interface Panel {
@@ -50,7 +52,8 @@ export interface Board {
   sides: { blue: string; red: string; first: string } | null;
   cells: Cell[];
   turn: { team: string; kind: Kind; step: number } | null;
-  win_chance: number | null;
+  win_chance: { before: number; now: number } | null;
+  check: { games: number; proven: boolean } | null;
   ours: Panel | null;
   theirs: Panel | null;
   champions: Champion[];
@@ -67,7 +70,7 @@ export interface SeriesSummary {
 
 export interface Images {
   champions: Record<string, { icon?: string; tile?: string }>;
-  teams: Record<string, string>;
+  event: { cloud9?: string; jetbrains?: string };
 }
 
 export class ApiError extends Error {

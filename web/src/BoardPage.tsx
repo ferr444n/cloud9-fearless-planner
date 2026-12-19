@@ -1,7 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Action, ApiError, api, type Board, type Cell, key, type Side, type Us } from "./api";
 import type { Champion, Panel } from "./api";
-import { Choice, Portrait, TeamLogo } from "./parts";
+import { Choice, EventCredit, Portrait, signed } from "./parts";
 
 const ROLES = ["All", "Top", "Jungle", "Mid", "Bot", "Support"];
 const CHECK_EVERY = 2000; // ms: how often to look for changes made on another screen
@@ -96,13 +96,11 @@ export function BoardPage({ id, us, go }: { id: string; us: Us; go: (path: strin
           Fearless Planner
         </a>
         <p className="score">
-          <TeamLogo team={board.us} />
           {board.us}
           <b>
             {board.score[0]}–{board.score[1]}
           </b>
           {board.them}
-          <TeamLogo team={board.them} />
         </p>
         <p className="help">
           Best of {board.best_of}
@@ -111,11 +109,14 @@ export function BoardPage({ id, us, go }: { id: string; us: Us; go: (path: strin
         <button className="quiet" onClick={() => go(`/board/${id}?us=${us === "a" ? "b" : "a"}`)}>
           See it as {board.them}
         </button>
+        <EventCredit />
       </header>
       <main className="board" aria-busy={busy}>
         {board.sides && <Draft board={board} />}
+        {board.win_chance && <WinChance board={board} />}
         <Turn key={board.version} board={board} act={act} busy={busy} error={error} />
         {board.status === "draft" && <Options board={board} act={act} busy={busy} />}
+        {board.win_chance && <Method />}
         <Past board={board} />
       </main>
     </>
@@ -138,7 +139,6 @@ function Draft({ board }: { board: Board }) {
         return (
           <section key={side} className={`side ${side}`} aria-label={`${sides[side]} draft`}>
             <div className="side-name">
-              <TeamLogo team={sides[side]} />
               <h2>{sides[side]}</h2>
               <p className="help">
                 {side === "blue" ? "Blue" : "Red"} side
@@ -174,8 +174,39 @@ function Slot({ cell }: { cell: Cell }) {
       <Portrait name={champion} kind={kind === "pick" ? "tile" : "icon"} />
       <span className={kind === "ban" ? "sr" : "caption"}>
         <b>{champion}</b> {role}
+        {cell.points !== null && <i title="Win chance points for this team">{signed(cell.points)}</i>}
       </span>
     </li>
+  );
+}
+
+/** Team strength and side, then what the picks so far changed. */
+function WinChance({ board }: { board: Board }) {
+  const { before, now } = board.win_chance!;
+  const moved = now - before;
+  const weAreBlue = board.sides!.blue === board.us;
+  return (
+    <section className="chance">
+      <p>
+        <b>{Math.round(now)}%</b> {board.us} win chance
+        <span className="help">
+          {Math.round(before)}% before the draft, from team strength and side.{" "}
+          {Math.abs(moved) < 0.05
+            ? "The picks haven't moved it yet."
+            : `The picks so far: ${signed(moved)} points.`}
+        </span>
+      </p>
+      {board.check && !board.check.proven && (
+        <p className="help">
+          Not a forecast: on {board.check.games.toLocaleString("en")} past games, adding the picks
+          didn't clearly predict winners better than team strength alone.
+        </p>
+      )}
+      <svg viewBox="0 0 100 2" preserveAspectRatio="none" aria-hidden="true">
+        <rect width="100" height="2" className="red-bar" />
+        <rect width={weAreBlue ? now : 100 - now} height="2" className="blue-bar" />
+      </svg>
+    </section>
   );
 }
 
@@ -215,12 +246,6 @@ function Turn({ board, act, busy, error }: Acting & { error: string }) {
         <button disabled={busy} onClick={() => act({ path: "undo" })}>
           Undo
         </button>
-      )}
-      {board.win_chance !== null && (
-        <p className="help chance">
-          {us} win chance before the draft: <b>{board.win_chance}%</b>, from team strength and side.
-          Draft choices move it by a few points, not dozens.
-        </p>
       )}
       {error && (
         <p className="error" role="alert">
@@ -265,6 +290,14 @@ function Options({ board, act, busy }: Acting) {
 
 function Suggestions(props: { panel: Panel; choose: (name: string) => void; busy: boolean }) {
   const { panel, choose, busy } = props;
+  // The best option starts open, so its reasons are visible without a click
+  const [open, setOpen] = useState<string | null>(panel.rows[0]?.champion ?? null);
+  const names = panel.rows.map((r) => r.champion).join();
+  const [shown, setShown] = useState(names);
+  if (shown !== names) {
+    setShown(names);
+    setOpen(panel.rows[0]?.champion ?? null);
+  }
   return (
     <section className="panel">
       <h2>{panel.title}</h2>
@@ -272,12 +305,13 @@ function Suggestions(props: { panel: Panel; choose: (name: string) => void; busy
       {panel.rows.length === 0 && <p>{panel.empty}</p>}
       <ul>
         {panel.rows.map((r) => {
+          const expanded = open === r.champion && r.why.length > 0;
           const content = (
             <>
               <Portrait name={r.champion} />
               <span className="who">
                 <b>{r.champion}</b> {r.role}
-                {r.note && <small>{r.note}</small>}
+                {r.note && !expanded && <small>{r.note}</small>}
               </span>
               {r.chance !== null && (
                 <span className="likely">
@@ -285,16 +319,11 @@ function Suggestions(props: { panel: Panel; choose: (name: string) => void; busy
                   {r.chance}%
                 </span>
               )}
-              {r.points !== null && (
-                <span className="points">
-                  {r.points > 0 ? "+" : r.points < 0 ? "−" : ""}
-                  {Math.abs(r.points).toFixed(1)}
-                </span>
-              )}
+              {r.points !== null && <span className="points">{signed(r.points)}</span>}
             </>
           );
           return (
-            <li key={r.champion}>
+            <li key={r.champion} className={expanded ? "option expanded" : "option"}>
               {panel.clickable ? (
                 <button className="row" disabled={busy} onClick={() => choose(r.champion)}>
                   {content}
@@ -302,11 +331,62 @@ function Suggestions(props: { panel: Panel; choose: (name: string) => void; busy
               ) : (
                 <div className="row">{content}</div>
               )}
+              {r.why.length > 0 && (
+                <button
+                  className="quiet why"
+                  aria-expanded={expanded}
+                  aria-label={`Why ${r.champion}`}
+                  onClick={() => setOpen(expanded ? null : r.champion)}
+                >
+                  Why
+                </button>
+              )}
+              {expanded && (
+                <ul className="facts">
+                  {r.why.map((f) => (
+                    <li key={f.text}>
+                      <span>{f.text}</span>
+                      <b>{signed(f.points)}</b>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </li>
           );
         })}
       </ul>
     </section>
+  );
+}
+
+/** What the numbers count, and what they leave out. */
+function Method() {
+  return (
+    <details className="method">
+      <summary>What the numbers count</summary>
+      <div>
+        <h3>A pick</h3>
+        <p>
+          How the team does with the champion and how often it plays it, how all pro teams do with it,
+          how contested it is, and how often the opponent bans it. Recent games count more. Points
+          compare it with the average champion that fits an open role.
+        </p>
+      </div>
+      <div>
+        <h3>A ban</h3>
+        <p>
+          How likely the opponent is to pick the champion next, times the points it would give them.
+          Bans don't move the win chance by themselves.
+        </p>
+      </div>
+      <div>
+        <h3>Not counted</h3>
+        <p>
+          Lane matchups, how well champions work together, who plays them, and saving a champion for a
+          later game. That judgement is yours.
+        </p>
+      </div>
+    </details>
   );
 }
 
@@ -443,7 +523,7 @@ function Past({ board }: { board: Board }) {
           </h3>
           {([[board.us, g.ours], [board.them, g.theirs]] as const).map(([team, picks]) => (
             <div key={team} className="past-team">
-              <TeamLogo team={team} />
+              <span>{team}</span>
               <ul aria-label={team}>
                 {picks.map((c) => (
                   <li key={c}>

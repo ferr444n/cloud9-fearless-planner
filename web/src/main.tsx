@@ -8,7 +8,7 @@ import "./style.css";
 
 function App() {
   const [url, setUrl] = useState(() => new URL(location.href));
-  const [images, setImages] = useState<Images>({ champions: {}, teams: {} });
+  const [images, setImages] = useState<Images>({ champions: {}, event: {} });
 
   useEffect(() => {
     api.images().then(setImages, () => {}); // without images the app shows initials

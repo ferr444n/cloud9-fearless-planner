@@ -80,6 +80,9 @@ champion, or type part of the name and press Enter (`/` jumps to the search).
 - **The draft** shows both teams' picks and bans. Empty slots show their number in the draft order.
 - **Our best picks** ranks champions for our open roles. On our ban turns it becomes **Worth
   banning**: likely opponent picks that help them, ordered by likelihood × win chance gained.
+- **Why** opens the evidence behind a suggestion: the team's record with the champion, how pro teams do
+  with it lately, how contested it is, and how often the opponent bans it, each with its points.
+- **Win chance** starts from team strength and side; every pick then moves it by its points.
 - **Their likely next move** comes from the pick and ban model.
 - **Undo** takes back anything, including a result.
 - Several people can open the same board: changes appear on every screen within about 2 seconds.
@@ -92,10 +95,22 @@ Images are downloaded to `data/assets/`, which is never committed and never in t
 
 - **Champions** come from Riot's Data Dragon. Riot's policy allows this with its legal notice, which
   the app shows at the bottom.
-- **Team logos** are off by default, because they are trademarks of the teams. For private use,
-  `uv run fearless-assets --team-logos` gets the 11 that Wikimedia Commons has. Add others as
-  `data/assets/my-logos/<team name>.png`. Teams without a logo get a badge with their initials.
-  Running the command without the option removes them again.
+- **Cloud9 and JetBrains logos** need their permission before we show them in public, so the app writes
+  "Cloud9 × JetBrains" as text. For private use, `uv run fearless-assets --event-logos` downloads them,
+  and running it without the option removes them.
+
+### Can you trust the win chance?
+
+Use it to compare options, not as a forecast. `uv run --group ml fearless-check-draft` replays past
+games with only what was known before each one (1,154 games):
+
+| Prediction | Log loss (lower is better) | Accuracy |
+|---|---|---|
+| Team strength and side | 0.6273 | **66.1%** |
+| The same, plus the draft | 0.6268 | 65.5% |
+
+The gain is 0.0005 (95% range: −0.0031 to +0.0037), so it could be zero. The board says so next to the
+number. Not counted: lane matchups, champion synergy, who plays the champion, saving it for later.
 
 ## Quick start
 
@@ -211,7 +226,7 @@ src/fearless/
   models/         Win and pick models, walk-forward evaluation, MLflow tracking
   planner/        Draft scorer, roles, pick/ban prediction (series planner next)
   web/            What the board shows, and serving the app
-  assets.py       Downloads champion images and team logos
+  assets.py       Downloads the champion images
   explain/        LLM explanation layer                 (planned)
 web/              Coach web UI                          (planned)
 infra/            Terraform and deployment              (planned)

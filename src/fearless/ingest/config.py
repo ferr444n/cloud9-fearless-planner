@@ -27,8 +27,14 @@ def pick_model_path() -> Path:
     return Path(env) if env else REPO_ROOT / "data" / "models" / "pick_model.json"
 
 
+def draft_check_path() -> Path:
+    """What `fearless-check-draft` found: `FEARLESS_DRAFT_CHECK`, or in `data/models/`."""
+    env = os.environ.get("FEARLESS_DRAFT_CHECK")
+    return Path(env) if env else REPO_ROOT / "data" / "models" / "draft_check.json"
+
+
 def images_dir() -> Path:
-    """Downloaded champion images and team logos: `FEARLESS_IMAGES`, or `data/assets`."""
+    """Downloaded images: `FEARLESS_IMAGES`, or `data/assets`."""
     env = os.environ.get("FEARLESS_IMAGES")
     return Path(env) if env else REPO_ROOT / "data" / "assets"
 

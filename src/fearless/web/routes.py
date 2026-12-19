@@ -40,6 +40,14 @@ def mount_web(
         except OSError:
             return None
 
+    def draft_check() -> dict | None:
+        """How the draft win chance did on past games, for the board to say so."""
+        try:
+            result = json.loads(config.draft_check_path().read_text())
+        except OSError:
+            return None
+        return {"games": result["games"], "proven": result["log_loss_gain_95"][0] > 0}
+
     def file_in(folder: Path, name: str, cache: str) -> FileResponse:
         path = folder / name
         if not FILE_NAME.fullmatch(name) or not path.is_file():
@@ -68,7 +76,7 @@ def mount_web(
             raise HTTPException(404, "series not found")
         s = store[series_id]
         team = s.team_a if us == "a" else s.team_b
-        return board(s, team, optional(scorer), optional(predictor))
+        return board(s, team, optional(scorer), optional(predictor)) | {"check": draft_check()}
 
     @router.get("/series/{series_id}/version")
     def board_version(series_id: str) -> dict:
@@ -79,14 +87,14 @@ def mount_web(
 
     @router.get("/images")
     def image_list() -> dict:
-        """Champion images and team logos that were downloaded, by simplified name."""
+        """Images that were downloaded: champions by simplified name, and event logos."""
         try:
             return json.loads((config.images_dir() / "manifest.json").read_text())
         except OSError:
-            return {"champions": {}, "teams": {}}
+            return {"champions": {}, "event": {}}
 
     @router.get("/images/{kind}/{name}", include_in_schema=False)
-    def image(kind: Literal["champions", "teams"], name: str) -> FileResponse:
+    def image(kind: Literal["champions", "event"], name: str) -> FileResponse:
         return file_in(config.images_dir() / kind, name, "public, max-age=86400")
 
     @router.get("/static/{name}", include_in_schema=False)

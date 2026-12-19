@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from fearless import api
-from fearless.assets import image_key, own_logos
+from fearless.assets import image_key
 from fearless.planner.predict import PickPredictor
 from fearless.planner.scorer import DraftScorer, ScorerWeights, Snapshot
 from league_fixtures import CHAMPS
@@ -95,7 +95,54 @@ def test_each_team_sees_its_own_side(client):
     coach.start()
     ours, theirs = coach.load("a"), coach.load("b")
     assert (ours["us"], ours["them"]) == (theirs["them"], theirs["us"]) == ("Alpha", "Beta")
-    assert ours["win_chance"] + theirs["win_chance"] in (99, 100, 101)  # rounding
+    for when in ("before", "now"):
+        both = ours["win_chance"][when] + theirs["win_chance"][when]
+        assert both == pytest.approx(100, abs=0.11)  # rounding
+
+
+def test_win_chance_moves_by_the_points_of_the_suggestion(client):
+    coach = Coach(client)
+    coach.start()
+    coach.play(FULL_DRAFT[:6])
+    assert coach.board["win_chance"]["now"] == coach.board["win_chance"]["before"]  # only bans
+    best = coach.board["ours"]["rows"][0]
+    before = coach.board["win_chance"]["now"]
+    coach.play([best["champion"]])
+    assert coach.board["win_chance"]["now"] - before == pytest.approx(best["points"], abs=0.11)
+    assert coach.board["cells"][6]["points"] == pytest.approx(best["points"], abs=0.06)
+
+
+def test_reasons_add_up_and_quote_real_records(client, warehouse):
+    coach = Coach(client)
+    coach.start()
+    coach.play(FULL_DRAFT[:6])
+    with duckdb.connect(str(warehouse), read_only=True) as con:
+        records = con.execute(
+            "select champion, count(*) filter (won), count(*) from pick_features p "
+            "join teams t using (team_id) join game_features g using (game_id) "
+            "where t.name = 'Alpha' and year(g.started_at) = "
+            "(select year(max(started_at)) from game_features) group by 1"
+        ).fetchall()
+    records = {c: (won, games) for c, won, games in records}
+    checked = 0
+    for row in coach.board["ours"]["rows"]:
+        assert sum(f["points"] for f in row["why"]) == pytest.approx(row["points"], abs=0.35)
+        for fact in row["why"]:
+            if fact["text"].startswith("Alpha won"):
+                won, games = records[row["champion"]]
+                assert fact["text"].startswith(f"Alpha won {won} of {games} with it")
+                checked += 1
+    assert checked
+
+
+def test_board_says_how_the_win_chance_did_on_past_games(client, monkeypatch, tmp_path):
+    path = tmp_path / "check.json"
+    monkeypatch.setenv("FEARLESS_DRAFT_CHECK", str(path))
+    coach = Coach(client)
+    assert coach.board["check"] is None
+    for low, proven in ((-0.003, False), (0.001, True)):
+        path.write_text(json.dumps({"games": 100, "log_loss_gain_95": [low, 0.01]}))
+        assert coach.load()["check"] == {"games": 100, "proven": proven}
 
 
 def test_suggestions_are_clickable_only_for_the_team_on_the_clock(client):
@@ -201,17 +248,12 @@ def test_app_files_are_served_with_a_strict_policy(monkeypatch, tmp_path):
 def test_images_are_served_only_from_their_folder(monkeypatch, tmp_path):
     client = TestClient(api.app)
     monkeypatch.setenv("FEARLESS_IMAGES", str(tmp_path))
-    assert client.get("/images").json() == {"champions": {}, "teams": {}}
+    assert client.get("/images").json() == {"champions": {}, "event": {}}
     (tmp_path / "secret.txt").write_text("no")
-    (tmp_path / "my-logos").mkdir()
-    (tmp_path / "my-logos" / "LEVIATÁN.png").write_bytes(b"logo")
-    (tmp_path / "my-logos" / "notes.txt").write_text("ignored")
-    teams = own_logos(tmp_path)
-    assert teams == {image_key("LEVIATÁN"): "/images/teams/my-leviatan.png"}
-    (tmp_path / "manifest.json").write_text(json.dumps({"champions": {}, "teams": teams}))
-    assert client.get("/images").json()["teams"] == teams
-    assert client.get("/images/teams/my-leviatan.png").content == b"logo"
-    for path in ("teams/..%2Fsecret.txt", "teams/.hidden", "other/secret.txt"):
+    (tmp_path / "champions").mkdir()
+    (tmp_path / "champions" / "Azir.png").write_bytes(b"image")
+    assert client.get("/images/champions/Azir.png").content == b"image"
+    for path in ("champions/..%2Fsecret.txt", "champions/.hidden", "other/secret.txt"):
         assert client.get(f"/images/{path}").status_code in (404, 422)
 
 

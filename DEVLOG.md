@@ -3,6 +3,18 @@
 Newest first. Each entry: what was done, what was decided and why, and what's next.
 A new session should read this, then [TODO.md](TODO.md).
 
+## 2026-12-19 (reasons and win chance): branch `feat/draft-odds`, from `feat/react-ui`
+
+- **Decisions (user):** no team logos; add the Cloud9 × JetBrains logos; show reasoning and a win chance.
+- Every suggestion has a "Why" with real records and the points each one is worth.
+- `planner/odds.py`: win chance from strength and side, moved by each pick. Same comparison as `rank`.
+- `fearless-check-draft` replayed 1,154 past games: log loss 0.6273 → 0.6268 with the draft, gain 0.0005
+  (95%: −0.0031 to +0.0037), accuracy 66.1% → 65.5%. Not proven, so the board says "not a forecast".
+  Teams the draft favoured by 2–4 points won 59.0% (shown 56.5%); by 4 or more, 54.1% (shown 58.3%).
+- Event logos are off by default and never committed: the rules limit the sponsor's branding in
+  submissions. Without them the app writes the names as text.
+- **Next:** the user's review, then accounts and a database.
+
 ## 2026-12-19 (React app): branch `feat/react-ui`, from `feat/web-ui`
 
 - **Decision (user):** replace the HTML and CSS pages with a JavaScript stack, look more professional, add
