@@ -46,14 +46,15 @@ Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). History: [DEVLOG.md]
 
 ## Phase 2: core product (Dec 27 – Jan 2)
 - [ ] Win model v2: tune Elo (K, home-region, season reset) and revisit draft features; boosted trees already tried
-- [ ] Pick model (opponent simulation)
+- [x] Pick and ban model: conditional logit, `fearless-train-picks`, `GET /series/{id}/predictions` (branch `feat/pick-model`)
 - [ ] Series planner: current-game scoring + Monte Carlo over remaining games
 - [ ] Planner: First Selection advice (side vs. first pick) for the team with priority
 - [x] `GET /series/{id}/recommendations` and `GET /teams` (draft scorer)
 - [x] **Roles:** inferred from map positions + each player's usual role; scorer suggests open roles only, `role=` filter (branch `feat/roles`)
 - [ ] Revisit the "contested champion" penalty (−0.12 per SD): real effect or blind-pick artefact?
 - [ ] Move API storage from memory to Postgres
-- [ ] Web UI v1: series board + draft board + recommendation panel
+- [ ] Web UI v1 for coaches: series board + draft board + recommendations + opponent predictions (branch `feat/web-ui`, next)
+- [ ] Accounts and permissions, after the UI: coach (tied to one team) and admin (every team against every team)
 
 ## Phase 3: polish and deploy (Jan 3–7)
 - [ ] Opponent scouting page

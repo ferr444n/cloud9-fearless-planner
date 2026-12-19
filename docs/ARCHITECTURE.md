@@ -136,6 +136,35 @@ both teams had 10+ prior games):
 - Runs tracked in MLflow (`data/mlflow.db`, artifacts in `data/mlartifacts`; both git-ignored).
 - ML libraries live in the `ml` dependency group; the API image installs no groups.
 
+**Pick model results** (`uv run fearless-train-picks`, walk-forward by month, about 12,100 decisions
+each, about 135 legal champions per decision). "Claimed" is the probability the model gives its own
+top 5: it should match how often the top 5 is right.
+
+| Next pick | Log loss | Top 1 | Top 5 | Claimed | Top 10 |
+|---|---:|---:|---:|---:|---:|
+| Uniform | 4.896 | 0.8% | 3.8% | 3.8% | 7.5% |
+| Popularity | 3.867 | 7.2% | 28.6% | 22.5% | 46.1% |
+| **Conditional logit (served)** | 3.314 | 13.8% | 45.0% | 45.5% | 65.0% |
+| Boosted trees | 3.248 | 14.6% | 48.0% | 40.3% | 67.9% |
+
+| Next ban | Log loss | Top 1 | Top 5 | Claimed | Top 10 |
+|---|---:|---:|---:|---:|---:|
+| Uniform | 4.934 | 0.7% | 3.6% | 3.6% | 7.2% |
+| Popularity | 3.733 | 10.4% | 38.4% | 21.3% | 55.7% |
+| **Conditional logit (served)** | 3.239 | 14.1% | 48.0% | 48.3% | 67.6% |
+| Boosted trees | 3.177 | 14.8% | 48.8% | 44.2% | 69.3% |
+
+- Conditional logit: a linear score per legal champion, softmax within the decision. Picks and bans
+  have separate weights. 13 features: meta rates, both teams' habits, role fit, early-phase versions.
+- Served although the trees rank slightly better: its probabilities are honest, it is 13 readable
+  weights in JSON, and the API needs no scikit-learn. (The trees train on sampled negatives, which
+  probably explains part of their calibration gap.)
+- One feature implementation (`features/candidates.py`) for training and the API; a test checks that
+  both give identical features for the same draft.
+- Caveats: the log features were chosen on the same test months, so expect slightly worse results on
+  new games. Role shares count earlier games only, but each player's usual role comes from all
+  their games, a small look-ahead.
+
 License constraints on models (data license section 3(d)): trained models may be used only inside
 this project and only during the hackathon. Weights are never committed or published.
 
@@ -176,7 +205,9 @@ Answers "what should we pick now, and what should we save?"
 ### 6. API (`src/fearless/api.py`) **(built)**
 - FastAPI. Today: series lifecycle (create, start game, pick/ban, record result) with Fearless
   validation, in-memory storage.
-- Next: `GET /series/{id}/recommendations`, team pool and scouting endpoints, Postgres storage.
+- Also: `/teams`, `/series/{id}/recommendations` and `/series/{id}/predictions` (a team's likely next
+  pick or ban).
+- Next: team pool and scouting endpoints, Postgres storage, accounts (coach of a team, admin).
 
 ### 7. Coach web UI (`web/`)
 - Series board (score, games, locked champions per team).

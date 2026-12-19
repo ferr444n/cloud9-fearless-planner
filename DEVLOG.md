@@ -3,6 +3,25 @@
 Newest first. Each entry: what was done, what was decided and why, and what's next.
 A new session should read this, then [TODO.md](TODO.md).
 
+## 2026-12-19 (pick model): branch `feat/pick-model`, from `main`
+
+- PR #5 (roles) merged. New: `features/candidates.py` (shared features), `models/picks.py`,
+  `models/train_picks.py` (`fearless-train-picks`), `planner/predict.py`, `GET /series/{id}/predictions`.
+- Data: 17,340 pick and 17,306 ban decisions, about 135 legal champions each. Walk-forward by month.
+- **First model that clearly beats its baseline.** Top 5 contains the real pick 45.0% of the time
+  (popularity 28.6%) and the real ban 48.0% (popularity 38.4%).
+- Role interactions barely helped the logit (pick log loss 3.367 → 3.357). **Log rates did** (3.314;
+  bans 3.392 → 3.239), with fewer features: a softmax score is a log-probability.
+- **Decision:** serve the logit, not the trees. The trees rank slightly better (top 5 48.0% / 48.8%) but
+  are badly calibrated (claim 40.3% / 44.2%); the logit claims 45.5% / 48.3% and delivers it.
+- What it learned: picks follow open roles first, then the meta. Bans target the opponent's open roles.
+- Fixed on the way: ties counted as hits (uniform scored 100% top 1); the log floor leaked into the
+  popularity baseline and weakened it (a test now covers it).
+- Role fit precomputes slots once per draft state, so fitting about 5 million candidates is feasible.
+- numpy is now a main dependency (needed by the API; image 597 → 757 MB); scipy is in the `ml` group.
+- 15 new tests (101 total), including exact equality of training and live features.
+- **Next:** coach web UI (`feat/web-ui`), then accounts: coach of a team, and admin.
+
 ## 2026-12-18 (roles): branch `feat/roles`, from `main`
 
 - PR #4 (draft scorer) merged. User received the JetBrains codes (All Products Pack + AI Ultimate);

@@ -32,7 +32,7 @@ Coaches track this today in spreadsheets, by hand, between games and under time 
 | Data pipeline: GRID feeds → validated drafts in a local DuckDB warehouse | Done |
 | Feature pipeline: champion strength, team Elo, team pools, as of each game | Done |
 | Win-probability model for drafts, evaluated walk-forward and tracked in MLflow | Evaluated: drafts add little beyond team strength (see below) |
-| Opponent pick model, from their pools and tendencies | Planned |
+| **Opponent prediction:** a team's most likely next pick or ban, with probabilities | Done: the real champion is in the top 5 about 45–48% of the time |
 | **Draft scorer:** ranks the champions a team can legally pick now, with reasons | Done |
 | **Roles:** each player's role inferred from map positions (GRID leaves it empty); suggestions only fill open roles | Done |
 | **Series planner:** which champions to use now and which to save, with the cost of each | Planned |
@@ -121,6 +121,7 @@ champions locked for each team. Illegal actions return `422` with the reason.
 | POST | `/series/{id}/actions` | Next ban or pick |
 | POST | `/series/{id}/result` | Record the game winner |
 | GET | `/teams` | Teams known from the data, strongest first (use these names in a series) |
+| GET | `/series/{id}/predictions?team=…` | What `team` will probably pick or ban next |
 | GET | `/series/{id}/recommendations?team=…&role=…` | Rank the champions `team` can legally pick now, for its open roles (`role` optional: TOP, JUNGLE, MID, BOT, SUPPORT) |
 
 Recommendations need the data pipeline to have run (`fearless-ingest`, `fearless-features`,
@@ -133,6 +134,10 @@ Suggestions only fill roles the team still has open. Each option shows its role,
 champion plays it, and any flex pick that would move to make room (for example, Renata Glasc
 support with Poppy moving to jungle). The response also lists the team's picks with their likely
 roles and the roles still open.
+
+`GET /series/{id}/predictions?team=…` returns the most likely champions for that team's next pick or
+ban, with probabilities and roles. Ask it about the opponent. It needs `fearless-train-picks` to have
+run, and returns `409` if there is no game in progress or the team has no actions left.
 
 ### Fearless modes
 
@@ -167,8 +172,8 @@ src/fearless/
   api.py          FastAPI app
   ingest/         GRID feeds → validated drafts → DuckDB warehouse
   features/       As-of features: champion strength, Elo, team pools
-  models/         Win models, walk-forward evaluation, MLflow tracking
-  planner/        Draft scorer (series planner next)
+  models/         Win and pick models, walk-forward evaluation, MLflow tracking
+  planner/        Draft scorer, roles, pick/ban prediction (series planner next)
   explain/        LLM explanation layer                 (planned)
 web/              Coach web UI                          (planned)
 infra/            Terraform and deployment              (planned)
@@ -244,6 +249,7 @@ Then evaluate the win models (about 15 seconds):
 
 ```bash
 uv run fearless-train-win            # tracks runs in data/mlflow.db
+uv run fearless-train-picks          # pick/ban model, about 6 minutes
 uv run mlflow ui --backend-store-uri sqlite:///data/mlflow.db   # browse them
 ```
 

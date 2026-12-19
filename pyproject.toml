@@ -11,12 +11,14 @@ dependencies = [
     "pydantic>=2.8",
     "zstandard>=0.26.0",
     "duckdb>=2.0.1",
+    "numpy>=2.5.5",
 ]
 
 [project.scripts]
 fearless-ingest = "fearless.ingest.__main__:main"
 fearless-features = "fearless.features.__main__:main"
 fearless-train-win = "fearless.models.__main__:main"
+fearless-train-picks = "fearless.models.train_picks:main"
 
 [dependency-groups]
 dev = [
@@ -29,6 +31,7 @@ ml = [
     "mlflow>=3.18.2",
     "pandas>=3.1.2",
     "scikit-learn>=1.10.0",
+    "scipy>=1.18.1",
 ]
 
 [tool.uv]
