@@ -156,7 +156,9 @@ test("says when the statistics are older than the game, and marks changed champi
   open();
   expect((await screen.findByText(/statistics stop at patch/)).textContent).toContain("16.24");
   expect(screen.getByText("buffed in 16.23")).toBeTruthy();
-  expect(screen.getByText(line)).toBeTruthy(); // the first option starts open
+  expect(screen.queryByText(line)).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Why Azir" }));
+  expect(screen.getByText(line)).toBeTruthy();
 });
 
 test("without models any name can be typed", async () => {

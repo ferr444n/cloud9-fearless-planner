@@ -297,12 +297,13 @@ function Options({ board, act, busy }: Acting) {
 function Suggestions(props: { panel: Panel; choose: (name: string) => void; busy: boolean }) {
   const { panel, choose, busy } = props;
   // The best option starts open, so its reasons are visible without a click
-  const [open, setOpen] = useState<string | null>(panel.rows[0]?.champion ?? null);
+  const best = panel.rows.find((r) => r.why.length > 0)?.champion ?? null;
+  const [open, setOpen] = useState<string | null>(best);
   const names = panel.rows.map((r) => r.champion).join();
   const [shown, setShown] = useState(names);
   if (shown !== names) {
     setShown(names);
-    setOpen(panel.rows[0]?.champion ?? null);
+    setOpen(best);
   }
   return (
     <section className="panel">
