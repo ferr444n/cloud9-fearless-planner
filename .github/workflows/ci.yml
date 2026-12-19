@@ -10,7 +10,7 @@ permissions:
 
 # This repository uses SHA-256 object IDs. actions/checkout always creates a SHA-1
 # repository and can't fetch SHA-256 commits, so we check out with plain git instead.
-# Keep the two checkout steps below identical.
+# Keep the three checkout steps below identical.
 
 jobs:
   test:
@@ -34,9 +34,31 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run pytest -q
 
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (SHA-256 repo)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic $auth" fetch -q --depth=1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+          git log -1 --oneline
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm --prefix web ci
+      - run: npm --prefix web test
+      - run: npm --prefix web run build
+
   docker:
     runs-on: ubuntu-latest
-    needs: test
+    needs: [test, web]
     steps:
       - name: Checkout (SHA-256 repo)
         env:
@@ -51,5 +73,5 @@ jobs:
       - name: Smoke test the container
         run: |
           docker run -d --name api -p 8000:8000 fearless-planner:ci
-          for i in $(seq 1 20); do curl -fs localhost:8000/health && exit 0; sleep 1; done
+          for i in $(seq 1 20); do curl -fs localhost:8000/health && curl -fs localhost:8000/ | grep -q root && exit 0; sleep 1; done
           docker logs api; exit 1

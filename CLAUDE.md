@@ -12,6 +12,8 @@ Read first: [DEVLOG.md](DEVLOG.md) (history and decisions), [TODO.md](TODO.md) (
 - `uv run ruff check . && uv run ruff format --check .`: lint
 - `uv run uvicorn fearless.api:app --reload`: dev server (docs at /docs)
 - `docker compose up --build`: full stack
+- Web app, in `web/`: `npm ci`, `npm run build` (served at /), `npm run dev`, `npm test`
+- `uv run fearless-assets`: champion images (`--team-logos` for private use)
 
 - Data pipeline, in order: `uv run fearless-ingest`, `fearless-features`, `fearless-train-win`,
   `fearless-train-picks` (about 6 minutes)
@@ -37,8 +39,11 @@ Read first: [DEVLOG.md](DEVLOG.md) (history and decisions), [TODO.md](TODO.md) (
   (`gh` isn't installed). Never merge into `main` yourself.
 
 ## Rules for working here
-- The coach pages (`src/fearless/web/`) are HTML and CSS only: no JavaScript, no inline styles (the CSP
-  blocks both), no outside requests.
+- The web app (`web/`, React + TypeScript) only displays and sends actions. Draft rules and model logic
+  stay in Python (`src/fearless/web/board.py` decides what the board shows). No outside requests: the
+  CSP blocks them.
+- Images live in `data/assets/` and are never committed. Team logos are trademarks: not in a public
+  demo, video or screenshot without permission. Keep Riot's legal notice in the app's footer.
 - After a session that changes things, add an entry at the top of DEVLOG.md and tick items in TODO.md.
 - Keep `draft.py` immutable: every transition returns a new `Series`. The planner depends on it.
 - Evaluate models with time-based splits only.

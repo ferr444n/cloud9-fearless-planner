@@ -12,14 +12,13 @@ dependencies = [
     "zstandard>=0.26.0",
     "duckdb>=2.0.1",
     "numpy>=2.5.5",
-    "jinja2>=3.1.6",
-    "python-multipart>=0.0.37",
 ]
 
 [project.scripts]
 fearless-ingest = "fearless.ingest.__main__:main"
 fearless-features = "fearless.features.__main__:main"
 fearless-train-win = "fearless.models.__main__:main"
+fearless-assets = "fearless.assets:main"
 fearless-train-picks = "fearless.models.train_picks:main"
 
 [dependency-groups]

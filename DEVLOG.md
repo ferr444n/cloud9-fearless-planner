@@ -3,6 +3,20 @@
 Newest first. Each entry: what was done, what was decided and why, and what's next.
 A new session should read this, then [TODO.md](TODO.md).
 
+## 2026-12-19 (React app): branch `feat/react-ui`, from `feat/web-ui`
+
+- **Decision (user):** replace the HTML and CSS pages with a JavaScript stack, look more professional, add
+  champion pictures and team logos. Chosen: React, TypeScript, Vite. The Jinja templates are gone.
+- The board's logic stayed in Python: `board.py` now returns JSON (`GET /series/{id}/board`).
+- New: the same board works on several screens (version check every 2 s), search filters as you type.
+- The board version now includes a checksum, so an undone and replaced pick counts as a change.
+- `fearless-assets` downloads images to `data/assets/` (not committed). Champions: Riot's Data Dragon,
+  with Riot's legal notice. Team logos: Wikimedia Commons has 11; off by default because the hackathon
+  rules forbid third-party trademarks without permission. Leaguepedia's image host refuses downloads.
+- Checked by playing a full game in Chrome with a second screen open, a phone width, and in Docker.
+- CI has a `web` job (tests and build). The Docker image builds the app in a Node stage.
+- **Next:** the user's review, then accounts (coach of a team, admin).
+
 ## 2026-12-19 (coach board): branch `feat/web-ui`, from `main`
 
 - PR #6 (pick model) merged. New `src/fearless/web/`: home page, draft board, one stylesheet.

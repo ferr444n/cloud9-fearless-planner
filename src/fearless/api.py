@@ -17,6 +17,7 @@ from fearless.draft import DraftError, FearlessMode, Series
 from fearless.ingest import config
 from fearless.planner.predict import PickPredictor
 from fearless.planner.scorer import DraftScorer
+from fearless.web.board import version
 from fearless.web.routes import mount_web
 
 
@@ -39,18 +40,25 @@ class NewSeries(BaseModel):
     mode: FearlessMode = FearlessMode.HARD
 
 
-class StartGame(BaseModel):
+class Change(BaseModel):
+    at: str | None = Field(
+        None,
+        description="The board version this was decided on. If it's outdated, nothing changes.",
+    )
+
+
+class StartGame(Change):
     blue_team: str
     first_pick_team: str | None = Field(
         None, description="Team that drafts first. Defaults to blue (pre-2026 rule)."
     )
 
 
-class Act(BaseModel):
+class Act(Change):
     champion: str | None = Field(None, description="null skips a ban")
 
 
-class Result(BaseModel):
+class Result(Change):
     winner: str
 
 
@@ -105,9 +113,12 @@ def _get(series_id: str) -> Series:
         raise HTTPException(404, "series not found") from None
 
 
-def _apply(series_id: str, fn) -> dict:
+def _apply(series_id: str, fn, at: str | None = None) -> dict:
+    s = _get(series_id)
+    if at is not None and at != version(s):
+        raise HTTPException(409, "The draft had already moved on, so nothing was changed.")
     try:
-        _series[series_id] = fn(_get(series_id))
+        _series[series_id] = fn(s)
     except DraftError as e:
         raise HTTPException(422, str(e)) from e
     return _view(series_id, _series[series_id])
@@ -136,23 +147,23 @@ def get_series(series_id: str) -> dict:
 
 @app.post("/series/{series_id}/games")
 def start_game(series_id: str, body: StartGame) -> dict:
-    return _apply(series_id, lambda s: s.start_game(body.blue_team, body.first_pick_team))
+    return _apply(series_id, lambda s: s.start_game(body.blue_team, body.first_pick_team), body.at)
 
 
 @app.post("/series/{series_id}/actions")
 def act(series_id: str, body: Act) -> dict:
-    return _apply(series_id, lambda s: s.act(body.champion))
+    return _apply(series_id, lambda s: s.act(body.champion), body.at)
 
 
 @app.post("/series/{series_id}/result")
 def record_result(series_id: str, body: Result) -> dict:
-    return _apply(series_id, lambda s: s.record_result(body.winner))
+    return _apply(series_id, lambda s: s.record_result(body.winner), body.at)
 
 
 @app.post("/series/{series_id}/undo")
-def undo(series_id: str) -> dict:
+def undo(series_id: str, body: Change | None = None) -> dict:
     """Take back the last result, pick, ban or game start."""
-    return _apply(series_id, lambda s: s.undo())
+    return _apply(series_id, lambda s: s.undo(), body.at if body else None)
 
 
 @cache
@@ -238,5 +249,5 @@ def predictions(series_id: str, team: str, limit: int = Query(10, ge=1, le=200))
     return asdict(result)
 
 
-# The coach pages. Lambdas, so the models load on first use and tests can replace them.
+# The coach board. Lambdas, so the models load on first use and tests can replace them.
 mount_web(app, _series, scorer=lambda: get_scorer(), predictor=lambda: get_predictor())

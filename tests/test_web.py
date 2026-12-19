@@ -1,17 +1,15 @@
-"""Coach pages, used the way a browser without JavaScript uses them: links and form posts."""
+"""The coach board's data, and serving the app and its images."""
 
-import re
-from pathlib import Path
+import json
 
 import duckdb
 import pytest
 from fastapi.testclient import TestClient
 
-import fearless.web
 from fearless import api
+from fearless.assets import image_key, own_logos
 from fearless.planner.predict import PickPredictor
 from fearless.planner.scorer import DraftScorer, ScorerWeights, Snapshot
-from fearless.web.board import find_champion
 from league_fixtures import CHAMPS
 
 WEIGHTS = {"champ_win_rate_diff": 1.7, "team_champ_win_rate_diff": 1.9, "comfort_diff": 0.05}
@@ -38,158 +36,185 @@ def untrained(monkeypatch):
 
 
 class Coach:
-    """Fills in the forms on the current page, like a browser would."""
+    """Does what the web app does: send an action with the board's version, then reload."""
 
     def __init__(self, client, team="Alpha", opponent="Beta", best_of=3):
         self.client = client
-        form = {"team": team, "opponent": opponent, "best_of": best_of}
-        self.page = client.post("/board", data=form)
-        self.url = str(self.page.url).split("?")[0]
+        body = {"team_a": team, "team_b": opponent, "best_of": best_of}
+        self.id = client.post("/series", json=body).json()["id"]
+        self.load()
 
-    @property
-    def at(self) -> str:
-        return re.search(r'name="at" value="([^"]+)"', self.page.text).group(1)
+    def load(self, us="a"):
+        self.board = self.client.get(f"/series/{self.id}/board", params={"us": us}).json()
+        return self.board
 
-    def post(self, action: str, at: str | None = None, **form):
-        data = {"at": at or self.at, **form}
-        self.page = self.client.post(f"{self.url}/{action}?us=a", data=data)
-        return self.page
+    def do(self, path, at=None, **body):
+        answer = self.client.post(
+            f"/series/{self.id}/{path}", json={"at": at or self.board["version"], **body}
+        )
+        self.load()
+        return answer
 
-    def heading(self) -> str:
-        return re.search(r"<h1>(.*?)</h1>", self.page.text).group(1)
-
-    def section(self, name: str) -> str:
-        found = re.search(rf'<section class="panel {name}.*?</section>', self.page.text, re.S)
-        return found.group(0) if found else ""
+    def start(self, blue="Alpha", first="Alpha"):
+        assert self.do("games", blue_team=blue, first_pick_team=first).status_code == 200
 
     def play(self, champions):
         for c in champions:
-            assert self.post("act", champion=c).status_code == 200
+            assert self.do("actions", champion=c).status_code == 200
 
 
 FULL_DRAFT = [f"{r}{i}" for i in range(4) for r in ("Top", "Jungle", "Mid", "Bot", "Support")]
 
 
-def test_pages_have_no_javascript(client):
-    coach = Coach(client)
-    coach.post("game", blue="a", first="a")
-    for page in (client.get("/"), coach.page):
-        assert "<script" not in page.text.lower()
-        assert not re.search(r"\son\w+=|javascript:", page.text, re.I)
-        assert "style=" not in page.text
-        csp = page.headers["content-security-policy"]
-        assert csp.startswith("default-src 'none'") and "script-src" not in csp
-    assert not list(Path(fearless.web.__file__).parent.rglob("*.js"))
+def states(board):
+    return {c["name"]: c["state"] for c in board["champions"]}
 
 
-def test_a_whole_series_through_the_forms(client):
+def test_a_whole_series(client):
     coach = Coach(client)
-    assert coach.heading() == "Set up game 1"
-    coach.post("game", blue="b", first="a")  # First Selection: red side drafts first
-    assert coach.heading() == "Alpha bans"
-    assert "Red side, drafts first" in coach.page.text
+    assert (coach.board["status"], coach.board["game_number"]) == ("setup", 1)
+    assert not coach.board["can_undo"]
+    coach.start(blue="Beta", first="Alpha")  # First Selection: red side drafts first
+    assert coach.board["turn"] == {"team": "Alpha", "kind": "ban", "step": 1}
+    assert coach.board["cells"][0]["side"] == "red"
     coach.play(FULL_DRAFT)
-    assert coach.heading() == "Who won game 1?"
-    coach.post("result", winner="a")
-    assert "Locked by Fearless" in coach.page.text
-    coach.post("game", blue="a", first="b")
-    assert coach.heading() == "Beta bans"
-    offered = set(re.findall(r'name="champion" value="(\w+)"', coach.page.text))
-    assert "Top0" in offered  # only banned in game 1
-    assert "Mid1" not in offered  # picked in game 1 (step 8)
+    assert coach.board["status"] == "result"
+    coach.do("result", winner="Alpha")
+    assert (coach.board["status"], coach.board["score"]) == ("setup", [1, 0])
+    assert len(coach.board["past"][0]["ours"]) == len(coach.board["past"][0]["theirs"]) == 5
+    coach.start(first="Beta")
+    assert states(coach.board)["Top0"] == "open"  # only banned in game 1
+    assert states(coach.board)["Mid1"] == "locked"  # picked in game 1 (step 8)
     coach.play(["Top0"] + [c for c in CHAMPS if c.endswith(("5", "6", "7", "8", "9"))][:19])
-    coach.post("result", winner="a")
-    assert coach.heading() == "Alpha won the series"
+    coach.do("result", winner="Alpha")
+    assert (coach.board["status"], coach.board["winner"]) == ("over", "Alpha")
 
 
-def test_suggestions_are_buttons_only_for_the_team_on_the_clock(client):
+def test_each_team_sees_its_own_side(client):
     coach = Coach(client)
-    coach.post("game", blue="a", first="a")
-    assert "Worth banning" in coach.section("ours")
-    assert "<button" in coach.section("ours")
-    assert "<button" not in coach.section("theirs")
+    coach.start()
+    ours, theirs = coach.load("a"), coach.load("b")
+    assert (ours["us"], ours["them"]) == (theirs["them"], theirs["us"]) == ("Alpha", "Beta")
+    assert ours["win_chance"] + theirs["win_chance"] in (99, 100, 101)  # rounding
+
+
+def test_suggestions_are_clickable_only_for_the_team_on_the_clock(client):
+    coach = Coach(client)
+    coach.start()
+    assert coach.board["ours"]["title"] == "Worth banning"
+    assert coach.board["ours"]["clickable"] and not coach.board["theirs"]["clickable"]
     coach.play(["Top0"])
-    assert "<button" not in coach.section("ours")
-    assert "<button" in coach.section("theirs")
+    assert not coach.board["ours"]["clickable"] and coach.board["theirs"]["clickable"]
 
 
 def test_ban_ideas_only_include_champions_that_help_the_opponent(client):
     coach = Coach(client)
-    coach.post("game", blue="a", first="a")
-    points = re.findall(r'class="points">(.)', coach.section("ours"))
-    assert points
-    assert set(points) == {"+"}
+    coach.start()
+    points = [r["points"] for r in coach.board["ours"]["rows"]]
+    assert points and min(points) > 0
 
 
-def test_stale_page_or_double_click_changes_nothing(client):
+def test_stale_screen_or_double_click_changes_nothing(client):
     coach = Coach(client)
-    coach.post("game", blue="a", first="a")
-    old = coach.at
+    coach.start()
+    old = coach.board["version"]
     coach.play(["Top0"])
-    again = coach.post("act", at=old, champion="Top1")
+    again = coach.do("actions", at=old, champion="Top1")
     assert again.status_code == 409
-    assert "nothing was changed" in again.text
-    assert coach.heading() == "Beta bans"  # still step 2
+    assert "nothing was changed" in again.json()["detail"]
+    assert coach.board["turn"]["step"] == 2
 
 
-def test_typed_names_errors_skip_and_undo(client):
+def test_version_tells_a_replaced_pick_from_the_original(client):
     coach = Coach(client)
-    coach.post("game", blue="a", first="a")
-    assert coach.post("act", champion="nobody").status_code == 422
-    assert "No single champion matches" in coach.page.text
-    assert coach.post("act", champion="top").status_code == 422  # fits ten champions
-    assert coach.post("act", champion=" TOP 0 ").status_code == 200
-    assert "Top0 is already banned or picked" in coach.post("act", champion="top0").text
-    coach.post("act", skip="true")
-    assert "No ban</span>" in coach.page.text
-    coach.post("undo")
-    assert coach.heading() == "Beta bans"
+    coach.start()
+    empty = coach.board["version"]
+    coach.play(["Top0"])
+    first = coach.board["version"]
+    coach.do("undo")
+    assert coach.board["version"] == empty
+    coach.play(["Top1"])
+    assert coach.board["version"] != first
+    assert client.get(f"/series/{coach.id}/version").json()["version"] == coach.board["version"]
 
 
-def test_find_champion():
-    names = ["Kai'Sa", "Jarvan IV", "Vi", "Viktor", "Rell", "Renekton"]
-    assert find_champion("kaisa", names) == "Kai'Sa"
-    assert find_champion("jarvan", names) == "Jarvan IV"
-    assert find_champion("vi", names) == "Vi"  # an exact name beats a longer one
-    assert find_champion("re", names) is None
-    assert find_champion("'", names) is None
+def test_skipped_ban_and_refused_champion(client):
+    coach = Coach(client)
+    coach.start()
+    coach.play(["Top0", None])
+    assert coach.board["cells"][1] | {"state": "done", "champion": None} == coach.board["cells"][1]
+    answer = coach.do("actions", champion="Top0")
+    assert answer.status_code == 422
+    assert "already" in answer.json()["detail"]
 
 
-def test_team_choice_is_checked(client):
-    for team, opponent in (("Alpha", "Alpha"), ("Alpha", ""), ("Alpha", "Nobody")):
-        page = client.post("/board", data={"team": team, "opponent": opponent})
-        assert page.status_code == 422
-        assert 'role="alert"' in page.text
+def test_recent_series_and_missing_series(client):
+    coach = Coach(client)
+    assert client.get("/series").json()[0]["id"] == coach.id
+    for path in ("board", "version"):
+        assert client.get(f"/series/nope/{path}").status_code == 404
 
 
-def test_missing_series_shows_the_home_page(client):
-    for page in (client.get("/board/nope"), client.post("/board/nope/undo", data={"at": "0"})):
-        assert page.status_code == 404
-        assert "That series is gone" in page.text
-
-
-def test_board_works_without_models_and_escapes_names(untrained):
-    coach = Coach(untrained, team="<b>Us</b>", opponent="Them")
-    assert "<b>Us</b>" not in coach.page.text.replace("<b>&lt;", "")
-    assert "&lt;b&gt;Us" in coach.page.text
-    coach.post("game", blue="a", first="a")
-    assert "Train it first" in coach.page.text
+def test_board_works_without_models(untrained):
+    coach = Coach(untrained, team="Us", opponent="Them")
+    coach.start("Us", "Us")
+    assert "Train it first" in coach.board["ours"]["empty"]
+    assert coach.board["champions"] == []  # the app then offers a plain text box
     coach.play(FULL_DRAFT)
-    assert coach.heading() == "Who won game 1?"
+    assert coach.board["status"] == "result"
 
 
 def test_no_warehouse_at_all(monkeypatch, tmp_path, model_path):
-    """The real loaders, with weights but no warehouse: pages work, the API explains itself."""
+    """The real loaders, with weights but no warehouse: the board works, the API explains itself."""
     monkeypatch.setenv("FEARLESS_WAREHOUSE", str(tmp_path / "none.duckdb"))
     monkeypatch.setenv("FEARLESS_PICK_MODEL", str(model_path))
     monkeypatch.setenv("FEARLESS_SCORER", str(model_path))
     api.get_scorer.cache_clear()
     api.get_predictor.cache_clear()
     client = TestClient(api.app)
-    assert client.get("/").status_code == 200
     assert client.get("/teams").status_code == 503
     coach = Coach(client)
-    coach.post("game", blue="a", first="a")
-    series_id = coach.url.rsplit("/", 1)[1]
-    answer = client.get(f"/series/{series_id}/predictions", params={"team": "Beta"})
+    coach.start()
+    assert coach.board["status"] == "draft"
+    answer = client.get(f"/series/{coach.id}/predictions", params={"team": "Beta"})
     assert answer.status_code == 503
+
+
+def test_app_files_are_served_with_a_strict_policy(monkeypatch, tmp_path):
+    client = TestClient(api.app)
+    monkeypatch.setenv("FEARLESS_WEB", str(tmp_path))
+    assert client.get("/").status_code == 503  # not built: says how
+    assert "npm run build" in client.get("/").text
+    (tmp_path / "static").mkdir()
+    (tmp_path / "static" / "app.js").write_text("1")
+    (tmp_path / "index.html").write_text("<!doctype html>app")
+    for path in ("/", "/board/abc"):
+        page = client.get(path)
+        assert page.status_code == 200
+        policy = page.headers["content-security-policy"]
+        assert policy.startswith("default-src 'none'") and "unsafe" not in policy
+        assert "http" not in policy
+    assert "immutable" in client.get("/static/app.js").headers["cache-control"]
+    assert client.get("/static/nope.js").status_code == 404
+
+
+def test_images_are_served_only_from_their_folder(monkeypatch, tmp_path):
+    client = TestClient(api.app)
+    monkeypatch.setenv("FEARLESS_IMAGES", str(tmp_path))
+    assert client.get("/images").json() == {"champions": {}, "teams": {}}
+    (tmp_path / "secret.txt").write_text("no")
+    (tmp_path / "my-logos").mkdir()
+    (tmp_path / "my-logos" / "LEVIATÁN.png").write_bytes(b"logo")
+    (tmp_path / "my-logos" / "notes.txt").write_text("ignored")
+    teams = own_logos(tmp_path)
+    assert teams == {image_key("LEVIATÁN"): "/images/teams/my-leviatan.png"}
+    (tmp_path / "manifest.json").write_text(json.dumps({"champions": {}, "teams": teams}))
+    assert client.get("/images").json()["teams"] == teams
+    assert client.get("/images/teams/my-leviatan.png").content == b"logo"
+    for path in ("teams/..%2Fsecret.txt", "teams/.hidden", "other/secret.txt"):
+        assert client.get(f"/images/{path}").status_code in (404, 422)
+
+
+def test_image_key_ignores_how_a_name_is_written():
+    assert image_key("Kai'Sa") == image_key("KaiSa") == "kaisa"
+    assert image_key("Dr. Mundo") == "drmundo"

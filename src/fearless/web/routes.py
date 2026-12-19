@@ -1,29 +1,28 @@
-"""Coach pages. Every action is a plain form post, then a redirect back to the board."""
+"""Serve the board's data, the images and the built web app."""
 
 from __future__ import annotations
 
-import uuid
+import json
+import re
 from collections.abc import Callable
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Literal
 
-from fastapi import APIRouter, FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
+from fastapi import APIRouter, FastAPI, HTTPException
+from fastapi.responses import FileResponse, PlainTextResponse
 
-from fearless.draft import DraftError, Series
+from fearless.draft import Series
+from fearless.ingest import config
 from fearless.planner.predict import PickPredictor
 from fearless.planner.scorer import DraftScorer
-from fearless.web import board as view
+from fearless.web.board import board, version
 
-HERE = Path(__file__).parent
-# No script source at all: the browser itself refuses to run JavaScript on these pages.
+# Everything comes from this server: no outside scripts, styles, fonts, images or requests.
 CSP = (
-    "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; "
-    "form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; "
+    "connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 )
-Us = Literal["a", "b"]
+FILE_NAME = re.compile(r"[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*")
 
 
 def mount_web(
@@ -32,8 +31,7 @@ def mount_web(
     scorer: Callable[[], DraftScorer],
     predictor: Callable[[], PickPredictor],
 ) -> None:
-    templates = Jinja2Templates(directory=HERE / "templates")
-    router = APIRouter(include_in_schema=False)
+    router = APIRouter()
 
     def optional(load: Callable):
         """The board still works without trained models, only without suggestions."""
@@ -42,145 +40,74 @@ def mount_web(
         except OSError:
             return None
 
-    def page(request: Request, name: str, context: dict, status: int = 200) -> HTMLResponse:
-        return templates.TemplateResponse(
-            request, name, context, status_code=status,
-            headers={"Content-Security-Policy": CSP, "Cache-Control": "no-store"},
-        )  # fmt: skip
+    def file_in(folder: Path, name: str, cache: str) -> FileResponse:
+        path = folder / name
+        if not FILE_NAME.fullmatch(name) or not path.is_file():
+            raise HTTPException(404, "not found")
+        return FileResponse(path, headers={"Cache-Control": cache})
 
-    def team_names() -> list[str]:
-        loaded = optional(scorer)
-        return sorted(loaded.snapshot.team_ids, key=str.casefold) if loaded else []
+    @router.get("/series")
+    def recent_series() -> list[dict]:
+        """The latest series, newest first."""
+        return [
+            {
+                "id": series_id,
+                "team_a": s.team_a,
+                "team_b": s.team_b,
+                "best_of": s.best_of,
+                "score": [s.wins(s.team_a), s.wins(s.team_b)],
+                "winner": s.winner,
+            }
+            for series_id, s in list(reversed(store.items()))[:10]
+        ]
 
-    def home_page(
-        request: Request, error: str = "", form: dict | None = None, status: int = 422
-    ) -> HTMLResponse:
-        context = {
-            "teams": team_names(),
-            "recent": list(reversed(store.items()))[:10],
-            "error": error,
-            "form": form or {},
-        }
-        return page(request, "home.html", context, status if error else 200)
-
-    def missing(request: Request) -> HTMLResponse:
-        message = "That series is gone. Series are kept only until the server restarts."
-        return home_page(request, message, status=404)
-
-    def board_page(
-        request: Request, series_id: str, us: Us, error: str = "", status: int = 200
-    ) -> HTMLResponse:
+    @router.get("/series/{series_id}/board")
+    def show_board(series_id: str, us: Literal["a", "b"] = "a") -> dict:
+        """Everything the coach board shows, from one team's point of view (a or b)."""
+        if series_id not in store:
+            raise HTTPException(404, "series not found")
         s = store[series_id]
         team = s.team_a if us == "a" else s.team_b
-        context = view.board(s, team, optional(scorer), optional(predictor))
-        context |= {"id": series_id, "us_key": us, "error": error}
-        return page(request, "board.html", context, status)
+        return board(s, team, optional(scorer), optional(predictor))
 
-    def change(
-        request: Request, series_id: str, us: Us, at: str, update: Callable[[Series], Series]
-    ):
+    @router.get("/series/{series_id}/version")
+    def board_version(series_id: str) -> dict:
+        """Cheap to ask often: open boards use it to notice changes made on another screen."""
         if series_id not in store:
-            return missing(request)
-        s = store[series_id]
-        if at != view.version(s):
-            message = "The draft had already moved on, so nothing was changed. This is the latest."
-            return board_page(request, series_id, us, message, 409)
+            raise HTTPException(404, "series not found")
+        return {"version": version(store[series_id])}
+
+    @router.get("/images")
+    def image_list() -> dict:
+        """Champion images and team logos that were downloaded, by simplified name."""
         try:
-            store[series_id] = update(s)
-        except DraftError as e:
-            text = str(e)
-            return board_page(request, series_id, us, text[:1].upper() + text[1:] + ".", 422)
-        return RedirectResponse(f"/board/{series_id}?us={us}", status_code=303)
+            return json.loads((config.images_dir() / "manifest.json").read_text())
+        except OSError:
+            return {"champions": {}, "teams": {}}
 
-    @router.get("/")
-    def home(request: Request) -> HTMLResponse:
-        return home_page(request)
+    @router.get("/images/{kind}/{name}", include_in_schema=False)
+    def image(kind: Literal["champions", "teams"], name: str) -> FileResponse:
+        return file_in(config.images_dir() / kind, name, "public, max-age=86400")
 
-    @router.post("/board")
-    def create(
-        request: Request,
-        team: Annotated[str, Form()] = "",
-        opponent: Annotated[str, Form()] = "",
-        best_of: Annotated[int, Form()] = 3,
-    ):
-        team, opponent = team.strip(), opponent.strip()
-        form = {"team": team, "opponent": opponent, "best_of": best_of}
-        known = team_names()
-        if not team or not opponent or (known and not {team, opponent} <= set(known)):
-            return home_page(request, "Choose both teams from the list.", form)
-        if team == opponent:
-            return home_page(request, "Choose two different teams.", form)
-        try:
-            s = Series(team, opponent, best_of=best_of)
-        except DraftError as e:
-            return home_page(request, f"{e}.", form)
-        series_id = uuid.uuid4().hex[:12]
-        store[series_id] = s
-        return RedirectResponse(f"/board/{series_id}?us=a", status_code=303)
+    @router.get("/static/{name}", include_in_schema=False)
+    def static(name: str) -> FileResponse:
+        # Vite puts a content hash in these names, so they never change
+        return file_in(config.web_dir() / "static", name, "public, max-age=31536000, immutable")
 
-    @router.get("/board/{series_id}")
-    def show(request: Request, series_id: str, us: Us = "a") -> HTMLResponse:
-        return board_page(request, series_id, us) if series_id in store else missing(request)
+    @router.get("/icon.svg", include_in_schema=False)
+    def icon() -> FileResponse:
+        return file_in(config.web_dir(), "icon.svg", "public, max-age=86400")
 
-    @router.post("/board/{series_id}/game")
-    def start_game(
-        request: Request,
-        series_id: str,
-        at: Annotated[str, Form()],
-        blue: Annotated[Us, Form()],
-        first: Annotated[Us, Form()],
-        us: Us = "a",
-    ):
-        def update(s: Series) -> Series:
-            teams = {"a": s.team_a, "b": s.team_b}
-            return s.start_game(teams[blue], teams[first])
-
-        return change(request, series_id, us, at, update)
-
-    @router.post("/board/{series_id}/act")
-    def act(
-        request: Request,
-        series_id: str,
-        at: Annotated[str, Form()],
-        champion: Annotated[str, Form()] = "",
-        skip: Annotated[bool, Form()] = False,
-        us: Us = "a",
-    ):
-        def update(s: Series) -> Series:
-            if skip:
-                return s.act(None)
-            text = champion.strip()
-            if not text:
-                raise DraftError("type a champion name, or click one")
-            loaded = optional(scorer)
-            if loaded is None:  # no champion list: trust what was typed
-                return s.act(text)
-            everyone = sorted(loaded.snapshot.champions)
-            # A short name may only be unique among the champions still available.
-            found = view.find_champion(text, view.legal_champions(s, everyone))
-            found = found or view.find_champion(text, everyone)
-            if found is None:
-                raise DraftError(f'no single champion matches "{text[:40]}"')
-            return s.act(found)
-
-        return change(request, series_id, us, at, update)
-
-    @router.post("/board/{series_id}/result")
-    def result(
-        request: Request,
-        series_id: str,
-        at: Annotated[str, Form()],
-        winner: Annotated[Us, Form()],
-        us: Us = "a",
-    ):
-        return change(
-            request, series_id, us, at,
-            lambda s: s.record_result(s.team_a if winner == "a" else s.team_b),
-        )  # fmt: skip
-
-    @router.post("/board/{series_id}/undo")
-    def undo(request: Request, series_id: str, at: Annotated[str, Form()], us: Us = "a"):
-        return change(request, series_id, us, at, lambda s: s.undo())
+    @router.get("/", include_in_schema=False)
+    @router.get("/board/{series_id}", include_in_schema=False)
+    def web_app(series_id: str = ""):
+        index = config.web_dir() / "index.html"
+        if not index.is_file():
+            return PlainTextResponse(
+                "The web app isn't built yet. Run: cd web && npm ci && npm run build",
+                status_code=503,
+            )
+        headers = {"Content-Security-Policy": CSP, "Cache-Control": "no-cache"}
+        return FileResponse(index, headers=headers)
 
     app.include_router(router)
-    app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")

@@ -35,3 +35,7 @@ mlruns/
 .idea/shelf/
 
 .env
+
+# Web app
+node_modules/
+/web/dist/

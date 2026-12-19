@@ -37,7 +37,7 @@ Coaches track this today in spreadsheets, by hand, between games and under time 
 | **Roles:** each player's role inferred from map positions (GRID leaves it empty); suggestions only fill open roles | Done |
 | **Series planner:** which champions to use now and which to save, with the cost of each | Planned |
 | Plain-language explanations of each recommendation | Planned |
-| **Coach board:** live draft, best options, opponent's likely move, Fearless locks. HTML and CSS only, no JavaScript | Done (first version) |
+| **Coach board:** live draft, best options, opponent's likely move, Fearless locks. React and TypeScript, live on several screens | Done |
 | Opponent scouting page, coach and admin accounts | Planned |
 
 ## How it works
@@ -66,17 +66,36 @@ Full design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## The coach board
 
-Run `uv run uvicorn fearless.api:app` and open <http://localhost:8000>. Choose the teams, then record
-each pick and ban as it happens: click a name, or type the start of it and press Enter.
+Build the app once (needs Node 18.18 or newer), download the champion images, and start the server:
 
-- **The draft strip** shows all 20 steps in true order, one row per team.
+```bash
+cd web && npm ci && npm run build && cd ..
+uv run fearless-assets
+uv run uvicorn fearless.api:app
+```
+
+Open <http://localhost:8000>, choose the teams, then record each pick and ban as it happens: click a
+champion, or type part of the name and press Enter (`/` jumps to the search).
+
+- **The draft** shows both teams' picks and bans. Empty slots show their number in the draft order.
 - **Our best picks** ranks champions for our open roles. On our ban turns it becomes **Worth
   banning**: likely opponent picks that help them, ordered by likelihood × win chance gained.
 - **Their likely next move** comes from the pick and ban model.
 - **Undo** takes back anything, including a result.
+- Several people can open the same board: changes appear on every screen within about 2 seconds.
 
-The pages are plain HTML and CSS. The server sends a security policy that stops the browser from
-running any script on them.
+To work on the app, keep the server running and start `npm run dev` in `web/`: it reloads on save.
+
+### Images and rights
+
+Images are downloaded to `data/assets/`, which is never committed and never in the Docker image.
+
+- **Champions** come from Riot's Data Dragon. Riot's policy allows this with its legal notice, which
+  the app shows at the bottom.
+- **Team logos** are off by default, because they are trademarks of the teams. For private use,
+  `uv run fearless-assets --team-logos` gets the 11 that Wikimedia Commons has. Add others as
+  `data/assets/my-logos/<team name>.png`. Teams without a logo get a badge with their initials.
+  Running the command without the option removes them again.
 
 ## Quick start
 
@@ -137,6 +156,7 @@ champions locked for each team. Illegal actions return `422` with the reason.
 | POST | `/series/{id}/result` | Record the game winner |
 | GET | `/teams` | Teams known from the data, strongest first (use these names in a series) |
 | POST | `/series/{id}/undo` | Take back the last result, pick, ban or game start |
+| GET | `/series/{id}/board?us=a` | Everything the coach board shows, for team a or b |
 | GET | `/series/{id}/predictions?team=…` | What `team` will probably pick or ban next |
 | GET | `/series/{id}/recommendations?team=…&role=…` | Rank the champions `team` can legally pick now, for its open roles (`role` optional: TOP, JUNGLE, MID, BOT, SUPPORT) |
 
@@ -190,7 +210,8 @@ src/fearless/
   features/       As-of features: champion strength, Elo, team pools
   models/         Win and pick models, walk-forward evaluation, MLflow tracking
   planner/        Draft scorer, roles, pick/ban prediction (series planner next)
-  web/            Coach pages: templates and CSS, no JavaScript
+  web/            What the board shows, and serving the app
+  assets.py       Downloads champion images and team logos
   explain/        LLM explanation layer                 (planned)
 web/              Coach web UI                          (planned)
 infra/            Terraform and deployment              (planned)

@@ -1,3 +1,10 @@
+FROM node:22-slim AS web
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-fund --no-audit
+COPY web ./
+RUN npm run build
+
 FROM python:3.12-slim AS base
 COPY --from=ghcr.io/astral-sh/uv:0.5 /uv /usr/local/bin/uv
 WORKDIR /app
@@ -10,6 +17,8 @@ RUN uv sync --frozen --no-default-groups --no-install-project
 COPY README.md LICENSE ./
 COPY src ./src
 RUN uv sync --frozen --no-default-groups
+
+COPY --from=web /web/dist ./web/dist
 
 RUN useradd --create-home app
 USER app

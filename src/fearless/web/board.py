@@ -1,11 +1,12 @@
 """What the draft board shows, worked out from the series and the models.
 
-The templates only print this: no draft logic in HTML.
+The web app only displays this: no draft rules or model logic in the browser.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
+from zlib import crc32
 
 from fearless.draft import DRAFT_ORDER, Game, Series
 from fearless.planner.predict import PickPredictor, next_step_for
@@ -60,39 +61,15 @@ class Panel:
 
 
 def version(s: Series) -> str:
-    """Changes with every action. Forms send it back, to catch stale pages and double clicks."""
+    """Changes with every action. Sent back by the app, to catch stale screens and double clicks."""
     if not s.games:
         return "0"
     last = s.games[-1]
-    return f"{len(s.games)}.{len(last.actions)}.{int(last.winner is not None)}"
-
-
-def champion_key(name: str) -> str:
-    """ "Kai'Sa", "kaisa" and "KAI SA" are the same champion."""
-    return "".join(ch for ch in name.casefold() if ch.isalnum())
-
-
-def find_champion(text: str, names: list[str]) -> str | None:
-    """The champion a coach typed: the full name, or the start of it if only one fits."""
-    key = champion_key(text)
-    if not key:
-        return None
-    exact = [n for n in names if champion_key(n) == key]
-    starts = [n for n in names if champion_key(n).startswith(key)]
-    if exact:
-        return exact[0]
-    return starts[0] if len(starts) == 1 else None
-
-
-def legal_champions(s: Series, names: list[str]) -> list[str]:
-    """Champions worth choosing from now. For a ban: what the opponent could still pick."""
-    game = s.current_game
-    if game is None or game.next_step is None:
-        return []
-    slot, action = game.next_step
-    team = game.drafter(slot)
-    target = team if action.value == "pick" else _other(s, team)
-    return sorted(s.available(target, frozenset(names)))
+    content = [(g.blue_team, g.first_pick_team, g.winner, [a.champion for a in g.actions])
+               for g in s.games]  # fmt: skip
+    # The checksum tells an undone and replaced pick from the original
+    check = crc32(repr(content).encode())
+    return f"{len(s.games)}.{len(last.actions)}.{int(last.winner is not None)}.{check:08x}"
 
 
 def _other(s: Series, team: str) -> str:
@@ -214,19 +191,40 @@ def their_panel(s: Series, us: str, predictor: PickPredictor | None) -> Panel | 
     )
 
 
+def _status(s: Series) -> str:
+    game = s.current_game
+    if game is None:
+        return "over" if s.winner else "setup"  # setup: choose sides for the next game
+    return "result" if game.draft_complete else "draft"
+
+
 def board(s: Series, us: str, scorer: DraftScorer | None, predictor: PickPredictor | None) -> dict:
-    """Everything the board template needs."""
+    """Everything the board shows, as JSON-able data."""
     them = _other(s, us)
     game = s.current_game
     view = {
-        "series": s,
+        "version": version(s),
+        "status": _status(s),
         "us": us,
         "them": them,
-        "version": version(s),
+        "best_of": s.best_of,
+        "mode": s.mode.value,
+        "score": [s.wins(us), s.wins(them)],
+        "winner": s.winner,
         "game_number": len(s.games) if game else len(s.games) + 1,
-        "game": game,
-        "past": [g for g in s.games if g.winner is not None],
         "can_undo": bool(s.games),
+        "past": [
+            {"winner": g.winner, "ours": list(g.picks(us)), "theirs": list(g.picks(them))}
+            for g in s.games
+            if g.winner is not None
+        ],
+        "sides": None,
+        "cells": [],
+        "turn": None,
+        "win_chance": None,
+        "ours": None,
+        "theirs": None,
+        "champions": [],
     }
     if game is None:
         return view
@@ -235,23 +233,36 @@ def board(s: Series, us: str, scorer: DraftScorer | None, predictor: PickPredict
     if role_model:
         for team in (us, them):
             roles |= role_model.assign(list(game.picks(team)))[0]
-    names = sorted(scorer.snapshot.champions) if scorer else []
-    legal = legal_champions(s, names)
     view |= {
-        "cells": draft_cells(game, roles),
-        "win_chance": None,
-        "our": our_panel(s, us, scorer, predictor),
-        "their": their_panel(s, us, predictor),
-        "champions": [
-            (c, [r for r in ROLES if role_model and role_model.share(c, r) >= MIN_ROLE_SHARE])
-            for c in legal
-        ],
-        "role_names": ROLE_NAMES,
+        "sides": {"blue": game.blue_team, "red": game.red_team, "first": game.first_pick_team},
+        "cells": [asdict(c) for c in draft_cells(game, roles)],
     }
     if scorer:
         odds = scorer.rank(us, them, set(), side=game.side_of(us).value)
         view["win_chance"] = round(odds.base_win_probability * 100)
-    if game.next_step:
-        slot, action = game.next_step
-        view["turn"] = {"team": game.drafter(slot), "kind": action.value}
-    return view
+    if game.next_step is None:
+        return view
+    slot, action = game.next_step
+    team = game.drafter(slot)
+    ours, theirs = our_panel(s, us, scorer, predictor), their_panel(s, us, predictor)
+    names = sorted(scorer.snapshot.champions) if scorer else []
+    used = game.used_champions()
+    # For a ban, "locked" means the opponent can't pick it, so banning it would be wasted.
+    locked = s.locked_for(team if action.value == "pick" else _other(s, team))
+    return view | {
+        "turn": {"team": team, "kind": action.value, "step": len(game.actions) + 1},
+        "ours": asdict(ours) if ours else None,
+        "theirs": asdict(theirs) if theirs else None,
+        "champions": [
+            {
+                "name": c,
+                "roles": [
+                    ROLE_NAMES[r]
+                    for r in ROLES
+                    if role_model and role_model.share(c, r) >= MIN_ROLE_SHARE
+                ],
+                "state": "used" if c in used else "locked" if c in locked else "open",
+            }
+            for c in names
+        ],
+    }

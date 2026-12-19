@@ -27,6 +27,18 @@ def pick_model_path() -> Path:
     return Path(env) if env else REPO_ROOT / "data" / "models" / "pick_model.json"
 
 
+def images_dir() -> Path:
+    """Downloaded champion images and team logos: `FEARLESS_IMAGES`, or `data/assets`."""
+    env = os.environ.get("FEARLESS_IMAGES")
+    return Path(env) if env else REPO_ROOT / "data" / "assets"
+
+
+def web_dir() -> Path:
+    """The built web app: `FEARLESS_WEB`, or `web/dist` (from `npm run build`)."""
+    env = os.environ.get("FEARLESS_WEB")
+    return Path(env) if env else REPO_ROOT / "web" / "dist"
+
+
 def warehouse_path() -> Path:
     """The DuckDB file: `FEARLESS_WAREHOUSE`, or `data/warehouse.duckdb` (git-ignored)."""
     env = os.environ.get("FEARLESS_WAREHOUSE")

@@ -209,15 +209,19 @@ Answers "what should we pick now, and what should we save?"
   pick or ban).
 - Next: team pool and scouting endpoints, Postgres storage, accounts (coach of a team, admin).
 
-### 7. Coach web UI (`src/fearless/web/`) **(first version built)**
-- Server-rendered Jinja templates and one CSS file, **no JavaScript**. Every action is a form post and
-  a redirect. Role filters use CSS `:has()`, champion search a native `datalist`. The CSP has
-  `default-src 'none'` and no script source, so the browser enforces it.
-- `board.py` decides what to show; templates only print it. `routes.py` shares the API's series store.
-- Forms send back the draft version they were made from. A stale page or double click changes nothing.
+### 7. Coach web UI (`web/` and `src/fearless/web/`) **(built)**
+- **App (`web/`):** React, TypeScript and Vite, with no other runtime libraries. It only displays and
+  sends actions: draft rules and model logic stay in Python.
+- **Data:** `GET /series/{id}/board?us=a|b` (`board.py`) returns everything the board shows for one team.
+- **Stale screens:** each action carries the board version it was decided on. If the draft has moved on,
+  the server answers 409, changes nothing, and the app reloads the board.
+- **Several screens:** open boards ask `GET /series/{id}/version` every 2 seconds and reload when it
+  changed. Simple, and enough for a staff of a few people; WebSockets would add state on the server.
+- **One server:** FastAPI serves the built app (`web/dist`). A strict CSP only allows files and requests
+  from our own address. The Docker image builds the app in a Node stage.
+- **Images:** `fearless-assets` stores them in `data/assets/`. Without them the app shows initials.
 - "Worth banning" = P(opponent picks it next) × win points it gives them. This ordering is a
   heuristic: the two parts are evaluated separately, their product is not.
-- Trade-off: two people on one board must reload to see each other's changes.
 - Next: opponent scouting page (pools, tendencies, what they have left), accounts.
 
 ### Fearless rules engine (`src/fearless/draft.py`) **(built)**
