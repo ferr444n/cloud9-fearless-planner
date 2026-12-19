@@ -111,6 +111,10 @@ input::placeholder { color: var(--soft); opacity: 1; }
 .red-bar { fill: var(--red); }
 .blue-bar { fill: var(--blue); transition: width 0.3s; }
 
+.warning { border: 1px solid var(--text); border-radius: 6px; padding: 0.5rem 0.8rem; font-size: 0.92rem; }
+.chance .warning { display: block; font-weight: 400; }
+.who em { margin-left: 0.4rem; padding: 0 0.4rem; border: 1px solid var(--edge); border-radius: 4px; color: var(--text); font-size: 0.8rem; font-style: normal; white-space: nowrap; }
+
 /* The decision to make now */
 .turn { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 0.8rem; }
 .turn h1 { margin-right: 0.5rem; }

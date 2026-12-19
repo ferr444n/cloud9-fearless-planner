@@ -99,6 +99,16 @@ Images are downloaded to `data/assets/`, which is never committed and never in t
   "Cloud9 × JetBrains" as text. For private use, `uv run fearless-assets --event-logos` downloads them,
   and running it without the option removes them.
 
+### Does it work?
+
+`uv run --group ml fearless-validate` hides the latest 15 series and replays them. The champion really
+picked was in our top 5 43.6% of the time (most popular champions: 22.1%), and for bans 50.3% (28.6%).
+Without fresh data, ban predictions stop being useful. All results, good and bad:
+[docs/VALIDATION.md](docs/VALIDATION.md).
+
+`uv run fearless-patches` reads Riot's patch notes. The board marks champions that changed since the
+patch our data stops at.
+
 ### Can you trust the win chance?
 
 Use it to compare options, not as a forecast. `uv run --group ml fearless-check-draft` replays past

@@ -224,6 +224,9 @@ Answers "what should we pick now, and what should we save?"
   champion that fitted at that moment. `rank` uses the same comparison, so a suggestion's points are
   what the pick then adds. `fearless-check-draft` tests it on past games: no clear gain over Elo, and
   the board says so.
+- **Patches:** the pick and ban model has the rates on the current patch, next to the long-run ones.
+  `patches.py` reads Riot's notes and marks champions changed since our data stops. The notes add no
+  points: they didn't improve predictions ([VALIDATION.md](VALIDATION.md)).
 - **Reasons (`planner/explain.py`):** plain season records next to the points of each feature.
 - "Worth banning" = P(opponent picks it next) × win points it gives them. This ordering is a
   heuristic: the two parts are evaluated separately, their product is not.

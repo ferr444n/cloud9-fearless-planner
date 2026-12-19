@@ -202,6 +202,12 @@ function WinChance({ board }: { board: Board }) {
           didn't clearly predict winners better than team strength alone.
         </p>
       )}
+      {board.data?.behind && (
+        <p className="warning">
+          Our statistics stop at patch {board.data.patch}, and the game is on {board.data.behind}.
+          Champions changed since then are marked: check their changes before you trust the numbers.
+        </p>
+      )}
       <svg viewBox="0 0 100 2" preserveAspectRatio="none" aria-hidden="true">
         <rect width="100" height="2" className="red-bar" />
         <rect width={weAreBlue ? now : 100 - now} height="2" className="blue-bar" />
@@ -305,12 +311,18 @@ function Suggestions(props: { panel: Panel; choose: (name: string) => void; busy
       {panel.rows.length === 0 && <p>{panel.empty}</p>}
       <ul>
         {panel.rows.map((r) => {
-          const expanded = open === r.champion && r.why.length > 0;
+          const details = r.why.length > 0 || r.news !== null;
+          const expanded = open === r.champion && details;
           const content = (
             <>
               <Portrait name={r.champion} />
               <span className="who">
                 <b>{r.champion}</b> {r.role}
+                {r.news && (
+                  <em className={r.news.word}>
+                    {r.news.word} in {r.news.patches.join(", ")}
+                  </em>
+                )}
                 {r.note && !expanded && <small>{r.note}</small>}
               </span>
               {r.chance !== null && (
@@ -331,7 +343,7 @@ function Suggestions(props: { panel: Panel; choose: (name: string) => void; busy
               ) : (
                 <div className="row">{content}</div>
               )}
-              {r.why.length > 0 && (
+              {details && (
                 <button
                   className="quiet why"
                   aria-expanded={expanded}
@@ -347,6 +359,11 @@ function Suggestions(props: { panel: Panel; choose: (name: string) => void; busy
                     <li key={f.text}>
                       <span>{f.text}</span>
                       <b>{signed(f.points)}</b>
+                    </li>
+                  ))}
+                  {r.news?.lines.map((line) => (
+                    <li key={line} className="help">
+                      {line}
                     </li>
                   ))}
                 </ul>
@@ -382,7 +399,7 @@ function Method() {
       <div>
         <h3>Not counted</h3>
         <p>
-          Lane matchups, how well champions work together, who plays them, and saving a champion for a
+          Patch notes (they are shown, but add no points), lane matchups, how well champions work together, who plays them, and saving a champion for a
           later game. That judgement is yours.
         </p>
       </div>

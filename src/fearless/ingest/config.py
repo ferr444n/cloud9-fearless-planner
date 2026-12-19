@@ -33,6 +33,12 @@ def draft_check_path() -> Path:
     return Path(env) if env else REPO_ROOT / "data" / "models" / "draft_check.json"
 
 
+def patches_path() -> Path:
+    """Champion changes per patch: `FEARLESS_PATCHES`, or `data/patches/changes.json`."""
+    env = os.environ.get("FEARLESS_PATCHES")
+    return Path(env) if env else REPO_ROOT / "data" / "patches" / "changes.json"
+
+
 def images_dir() -> Path:
     """Downloaded images: `FEARLESS_IMAGES`, or `data/assets`."""
     env = os.environ.get("FEARLESS_IMAGES")

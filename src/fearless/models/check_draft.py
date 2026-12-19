@@ -18,6 +18,7 @@ from pathlib import Path
 
 import duckdb
 import numpy as np
+import pandas as pd
 
 from fearless.features.build import iter_with_state, load_games
 from fearless.ingest import config
@@ -29,14 +30,20 @@ from fearless.planner.roles import RoleModel
 from fearless.planner.scorer import DraftScorer, ScorerWeights, Snapshot
 
 
-def monthly_weights(df, min_train_games: int) -> dict[str, ScorerWeights]:
+def fit_weights(train: pd.DataFrame) -> ScorerWeights:
+    est = fit_final("logistic", train)
+    raw = est[-1].coef_[0] / est[0].scale_
+    weights = dict(zip(features_for("logistic", train), raw.tolist(), strict=True))
+    return ScorerWeights(weights, float(est[-1].intercept_[0]), {})
+
+
+def monthly_weights(df: pd.DataFrame, min_train_games: int) -> dict[str, ScorerWeights]:
+    """game_id -> weights fitted on earlier months, for games where both teams have history."""
+    tested = df[df["min_games_before"] >= MIN_PRIOR_GAMES]
     out = {}
     for month, train, _ in walk_forward_folds(df, min_train_games):
-        features = features_for("logistic", df)
-        est = fit_final("logistic", df.loc[train])
-        raw = est[-1].coef_[0] / est[0].scale_
-        weights = dict(zip(features, raw.tolist(), strict=True))
-        out[month] = ScorerWeights(weights, float(est[-1].intercept_[0]), {})
+        weights = fit_weights(df.loc[train])
+        out |= dict.fromkeys(tested.loc[tested["month"] == month, "game_id"], weights)
     return out
 
 
@@ -53,11 +60,8 @@ def snapshot(state, game, roles: RoleModel) -> Snapshot:
     )
 
 
-def replay(con: duckdb.DuckDBPyConnection, min_train_games: int) -> np.ndarray:
+def replay(con: duckdb.DuckDBPyConnection, weights: dict[str, ScorerWeights]) -> pd.DataFrame:
     """One row per test game: blue won, win chance before the draft, after it, its log-odds."""
-    df = dataset.load(con, champions=False)
-    weights = monthly_weights(df, min_train_games)
-    tested = df[df["min_games_before"] >= MIN_PRIOR_GAMES].set_index("game_id")["month"].to_dict()
     played = defaultdict(list)
     for game_id, champion, role in con.execute(
         "select game_id, champion, role from player_games where role is not null"
@@ -67,20 +71,20 @@ def replay(con: duckdb.DuckDBPyConnection, min_train_games: int) -> np.ndarray:
     games, steps = load_games(con)
     roles, locked, rows = RoleModel({}), defaultdict(set), []
     for game, state in iter_with_state(games):
-        month = tested.get(game.game_id)
-        if month in weights:
-            scorer = DraftScorer(weights[month], snapshot(state, game, roles))
+        if game.game_id in weights:
+            scorer = DraftScorer(weights[game.game_id], snapshot(state, game, roles))
             free, picks = frozenset(state.champions_seen()) - locked[game.series_id], []
             for s in steps[game.game_id]:
                 if s.champion and s.type == "pick":
                     picks.append(Pick(s.step, s.team_id, s.champion, free | {s.champion}))
                 free -= {s.champion}
             odds = draft_odds(scorer, game.blue_team, game.red_team, "blue", picks)
-            rows.append((game.winner == game.blue_team, odds.start, odds.now, odds.log_odds))
+            won = float(game.winner == game.blue_team)
+            rows.append((game.game_id, won, odds.start, odds.now, odds.log_odds))
         for champion, role in played[game.game_id]:
             roles.add(champion, role)
         locked[game.series_id] |= {c for p in game.picks.values() for c in p}
-    return np.array(rows, dtype=float)
+    return pd.DataFrame(rows, columns=["game_id", "won", "start", "now", "log_odds"])
 
 
 def report(rows: np.ndarray, seed: int = 0) -> dict:
@@ -128,8 +132,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"No warehouse at {args.warehouse}. Run fearless-ingest first.", file=sys.stderr)
         return 2
     with duckdb.connect(str(args.warehouse), read_only=True) as con:
-        rows = replay(con, args.min_train_games)
-    result = report(rows)
+        df = dataset.load(con, champions=False)
+        rows = replay(con, monthly_weights(df, args.min_train_games))
+    result = report(rows.drop(columns="game_id").to_numpy())
     print(f"{result['games']} past games, each predicted with only what was known before it")
     for name, label in (("before", "strength and side"), ("with_draft", "plus the draft")):
         m = result[name]

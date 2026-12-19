@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable
+from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.responses import FileResponse, PlainTextResponse
 
+from fearless import patches
 from fearless.draft import Series
 from fearless.ingest import config
 from fearless.planner.predict import PickPredictor
@@ -25,6 +27,12 @@ CSP = (
 FILE_NAME = re.compile(r"[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*")
 
 
+@lru_cache(maxsize=1)
+def _read_patches(path: Path, changed: int) -> dict:
+    """Read again only when the file changed, so new notes show up without a restart."""
+    return patches.load(path)
+
+
 def mount_web(
     app: FastAPI,
     store: dict[str, Series],
@@ -37,8 +45,12 @@ def mount_web(
         """The board still works without trained models, only without suggestions."""
         try:
             return load()
-        except OSError:
+        except (OSError, ValueError):  # missing, or trained for another version of the features
             return None
+
+    def patch_changes() -> dict:
+        path = config.patches_path()
+        return _read_patches(path, path.stat().st_mtime_ns) if path.exists() else {}
 
     def draft_check() -> dict | None:
         """How the draft win chance did on past games, for the board to say so."""
@@ -76,7 +88,8 @@ def mount_web(
             raise HTTPException(404, "series not found")
         s = store[series_id]
         team = s.team_a if us == "a" else s.team_b
-        return board(s, team, optional(scorer), optional(predictor)) | {"check": draft_check()}
+        view = board(s, team, optional(scorer), optional(predictor), patch_changes())
+        return view | {"check": draft_check()}
 
     @router.get("/series/{series_id}/version")
     def board_version(series_id: str) -> dict:

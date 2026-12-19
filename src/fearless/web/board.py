@@ -5,10 +5,12 @@ The web app only displays this: no draft rules or model logic in the browser.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from zlib import crc32
 
+from fearless.assets import image_key
 from fearless.draft import DRAFT_ORDER, Game, Series
+from fearless.patches import Change, News, news_since, order
 from fearless.planner.explain import Fact, facts
 from fearless.planner.odds import DraftOdds, series_odds
 from fearless.planner.predict import PickPredictor, next_step_for
@@ -53,6 +55,7 @@ class Row:
     points: float | None = None  # win chance points against an average pick
     note: str = ""
     why: list[Fact] = field(default_factory=list)  # the records behind the points
+    news: News | None = None  # changes since the patch our statistics stop at
 
 
 @dataclass(frozen=True)
@@ -220,7 +223,13 @@ def _status(s: Series) -> str:
     return "result" if game.draft_complete else "draft"
 
 
-def board(s: Series, us: str, scorer: DraftScorer | None, predictor: PickPredictor | None) -> dict:
+def board(
+    s: Series,
+    us: str,
+    scorer: DraftScorer | None,
+    predictor: PickPredictor | None,
+    changes: dict[str, dict[str, list[Change]]] | None = None,
+) -> dict:
     """Everything the board shows, as JSON-able data."""
     them = _other(s, us)
     game = s.current_game
@@ -244,12 +253,29 @@ def board(s: Series, us: str, scorer: DraftScorer | None, predictor: PickPredict
         "cells": [],
         "turn": None,
         "win_chance": None,
+        "data": None,
         "ours": None,
         "theirs": None,
         "champions": [],
     }
+    data_patch = predictor.state.last_patch if predictor else None
+    if predictor:
+        latest = max(changes, key=order) if changes else None
+        view["data"] = {
+            "patch": data_patch,
+            "until": predictor.state.last_update.date().isoformat(),
+            "behind": latest
+            if latest and data_patch and order(latest) > order(data_patch)
+            else None,
+        }
     if game is None:
         return view
+    news = news_since(changes or {}, data_patch)
+
+    def with_news(panel: Panel) -> Panel:
+        rows = [replace(r, news=news.get(image_key(r.champion))) for r in panel.rows]
+        return replace(panel, rows=rows)
+
     odds = series_odds(scorer, s, us) if scorer else None
     role_model = scorer.snapshot.roles if scorer else None
     roles: dict[str, str] = {}
@@ -277,8 +303,8 @@ def board(s: Series, us: str, scorer: DraftScorer | None, predictor: PickPredict
     locked = s.locked_for(team if action.value == "pick" else _other(s, team))
     return view | {
         "turn": {"team": team, "kind": action.value, "step": len(game.actions) + 1},
-        "ours": asdict(ours) if ours else None,
-        "theirs": asdict(theirs) if theirs else None,
+        "ours": asdict(with_news(ours)) if ours else None,
+        "theirs": asdict(with_news(theirs)) if theirs else None,
         "champions": [
             {
                 "name": c,

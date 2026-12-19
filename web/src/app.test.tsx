@@ -26,6 +26,7 @@ const board = (changes: Partial<Board> = {}): Board => ({
   cells: [{ step: 1, side: "blue", kind: "ban", champion: null, role: null, state: "now", points: null }],
   turn: { team: "Alpha", kind: "ban", step: 1 },
   win_chance: { before: 55, now: 57.4 },
+  data: { patch: "16.17", until: "2026-10-13", behind: null },
   check: { games: 1154, proven: false },
   ours: null,
   theirs: null,
@@ -117,6 +118,7 @@ test("suggestions show their reasons, the first one without a click", async () =
     points: 2.5,
     note: "",
     why: [{ text: fact, points: 1.5 }],
+    news: null,
   });
   const rows = [row("Azir", "Alpha won 6 of 8"), row("Viktor", "Alpha won 3 of 4")];
   current = board({ ours: { title: "Our best picks", help: "", rows, clickable: true, empty: "" } });
@@ -132,6 +134,29 @@ test("win chance shows what the picks changed, and how far to trust it", async (
   open();
   expect((await screen.findByText(/before the draft/)).textContent).toContain("+2.4 points");
   expect(screen.getByText(/didn't clearly predict winners better/)).toBeTruthy();
+});
+
+test("says when the statistics are older than the game, and marks changed champions", async () => {
+  const line = "16.23: Q - Conquering Sands, Damage: 60 ⇒ 70";
+  const rows = [
+    {
+      champion: "Azir",
+      role: "Mid",
+      chance: 5,
+      points: null,
+      note: "",
+      why: [],
+      news: { word: "buffed", patches: ["16.23"], lines: [line] },
+    },
+  ];
+  current = board({
+    data: { patch: "16.17", until: "2026-10-13", behind: "16.24" },
+    theirs: { title: "Their likely next ban", help: "", rows, clickable: false, empty: "" },
+  });
+  open();
+  expect((await screen.findByText(/statistics stop at patch/)).textContent).toContain("16.24");
+  expect(screen.getByText("buffed in 16.23")).toBeTruthy();
+  expect(screen.getByText(line)).toBeTruthy(); // the first option starts open
 });
 
 test("without models any name can be typed", async () => {

@@ -3,6 +3,18 @@
 Newest first. Each entry: what was done, what was decided and why, and what's next.
 A new session should read this, then [TODO.md](TODO.md).
 
+## 2026-12-19 (validation and patches): branch `feat/patch-aware`, from `feat/draft-odds`
+
+- User's questions: how do we know it works, and what happens on a new patch?
+- `fearless-validate`: exam on the latest 15 series, hidden from training. Picks and bans work, the
+  winner from team strength partly, the draft's win chance doesn't. Details in docs/VALIDATION.md.
+- New: pick and ban rates on the current patch (2 features). Bans 48.3% → 54.4% in the top 5, picks
+  45.2% → 49.5% (games before mid-August).
+- `fearless-patches` reads Riot's patch notes (48 patches, 1,666 champion changes). As model features
+  they didn't help in three different tests, so they are only shown on the board.
+- Without refreshing the data, ban predictions drop to 26.7%: no better than the most popular.
+- The pick model must be retrained after pulling this branch (`fearless-train-picks`).
+
 ## 2026-12-19 (reasons and win chance): branch `feat/draft-odds`, from `feat/react-ui`
 
 - **Decisions (user):** no team logos; add the Cloud9 × JetBrains logos; show reasoning and a win chance.

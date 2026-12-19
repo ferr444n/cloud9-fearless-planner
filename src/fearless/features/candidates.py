@@ -8,6 +8,7 @@ All features are from the acting team's point of view ("team"), against "opp":
 - habits: share of recent games where the team, and the opponent, picked or banned it
 - roles: how well it fits a role the team still has open, and the same for the opponent
   (a ban often targets what the opponent still needs)
+- this patch: how far pick and ban rates on the current patch have moved from the long-run rates
 - phase 1 (steps 1-12) versions of the main rates: early bans and picks follow the meta more
 
 Rates enter as logs. The model is a softmax, so a score is a log-probability: "twice as popular,
@@ -39,6 +40,8 @@ FEATURES = [
     "phase1_log_ban_rate",
     "phase1_log_team_pick_share",
     "phase1_log_opp_pick_share",
+    "patch_pick_shift",
+    "patch_ban_shift",
 ]
 RATE_FLOOR = 0.01  # added before taking logs, so "never" is rare rather than impossible
 ROLE_FLOOR = 0.02
@@ -62,7 +65,12 @@ class GameBlocks:
     """Per-game feature blocks: computed once per game, reused for its 20 decisions."""
 
     def __init__(
-        self, names: list[str], state: FeatureState, roles: RoleModel, now: datetime
+        self,
+        names: list[str],
+        state: FeatureState,
+        roles: RoleModel,
+        now: datetime,
+        patch: str | None = None,
     ) -> None:
         self.names = names
         self.state = state
@@ -72,6 +80,8 @@ class GameBlocks:
         rates = np.array([[s.pick_rate, s.ban_rate] for s in stats])
         win_rate = np.array([s.win_rate - 0.5 for s in stats])
         self.meta = np.column_stack([np.log(rates + RATE_FLOOR), win_rate])
+        on_patch = np.array([state.patch_rates(c, patch, now) for c in names])
+        self.patch_shift = np.log(on_patch + RATE_FLOOR) - self.meta[:, :2]
         self.share = np.array([[roles.share(c, r) for r in ROLES] for c in names])
         self.log_share = np.log(self.share)
         self._teams: dict[str, np.ndarray] = {}
@@ -119,6 +129,7 @@ class GameBlocks:
                 self.role_fit(view.team_picks),
                 self.role_fit(view.opp_picks),
                 phase1 * rates,
+                self.patch_shift,
             ]
         )[idx]
         return x, idx

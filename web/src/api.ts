@@ -21,6 +21,7 @@ export interface Row {
   points: number | null;
   note: string;
   why: { text: string; points: number }[];
+  news: { word: string; patches: string[]; lines: string[] } | null;
 }
 
 export interface Panel {
@@ -53,6 +54,7 @@ export interface Board {
   cells: Cell[];
   turn: { team: string; kind: Kind; step: number } | null;
   win_chance: { before: number; now: number } | null;
+  data: { patch: string | null; until: string; behind: string | null } | null;
   check: { games: number; proven: boolean } | null;
   ours: Panel | null;
   theirs: Panel | null;

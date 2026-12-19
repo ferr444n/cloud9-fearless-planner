@@ -68,7 +68,7 @@ class PickPredictor:
         self.weights = {k: np.array([w[f] for f in FEATURES]) for k, w in weights.items()}
         self.team_ids = team_ids
         self.state = state
-        self.blocks = GameBlocks(names, state, roles, state.last_update)
+        self.blocks = GameBlocks(names, state, roles, state.last_update, state.last_patch)
 
     @classmethod
     def from_files(cls, model_path: Path, warehouse_path: Path) -> PickPredictor:

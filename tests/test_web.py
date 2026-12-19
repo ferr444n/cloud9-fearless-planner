@@ -1,6 +1,7 @@
 """The coach board's data, and serving the app and its images."""
 
 import json
+from dataclasses import asdict
 
 import duckdb
 import pytest
@@ -8,11 +9,19 @@ from fastapi.testclient import TestClient
 
 from fearless import api
 from fearless.assets import image_key
+from fearless.patches import Change
 from fearless.planner.predict import PickPredictor
 from fearless.planner.scorer import DraftScorer, ScorerWeights, Snapshot
 from league_fixtures import CHAMPS
 
 WEIGHTS = {"champ_win_rate_diff": 1.7, "team_champ_win_rate_diff": 1.9, "comfort_diff": 0.05}
+
+
+@pytest.fixture(autouse=True)
+def no_local_files(monkeypatch, tmp_path):
+    """Never read the real patch notes or draft check on this computer."""
+    monkeypatch.setenv("FEARLESS_PATCHES", str(tmp_path / "changes.json"))
+    monkeypatch.setenv("FEARLESS_DRAFT_CHECK", str(tmp_path / "none.json"))
 
 
 @pytest.fixture
@@ -133,6 +142,19 @@ def test_reasons_add_up_and_quote_real_records(client, warehouse):
                 assert fact["text"].startswith(f"Alpha won {won} of {games} with it")
                 checked += 1
     assert checked
+
+
+def test_board_warns_when_the_game_moved_on(client, monkeypatch, tmp_path):
+    coach = Coach(client)
+    coach.start()
+    assert coach.board["data"]["patch"] == "16.1"
+    assert coach.board["data"]["behind"] is None
+    likely = coach.board["theirs"]["rows"][0]["champion"]
+    changes = {"16.2": {likely: [asdict(Change("Q", "Damage", "10", "20", 1))]}}
+    (tmp_path / "changes.json").write_text(json.dumps(changes))  # no restart needed
+    newer = coach.load()
+    assert newer["data"]["behind"] == "16.2"
+    assert newer["theirs"]["rows"][0]["news"]["word"] == "buffed"
 
 
 def test_board_says_how_the_win_chance_did_on_past_games(client, monkeypatch, tmp_path):
