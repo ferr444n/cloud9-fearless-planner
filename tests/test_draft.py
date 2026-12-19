@@ -162,3 +162,18 @@ def test_first_pick_team_must_be_in_series():
 def test_game_rejects_first_pick_team_not_playing():
     with pytest.raises(DraftError, match="not playing"):
         Game(blue_team="C9", red_team="TL", first_pick_team="G2")
+
+
+def test_undo_walks_back_every_kind_of_change():
+    start = Series("C9", "TL", best_of=3)
+    s = start.start_game("C9")
+    for i in range(20):
+        s = s.act(f"c{i}")
+    done = s.record_result("TL")
+    assert done.undo() == s  # the result
+    assert s.undo().act("c19") == s  # the last pick
+    for _ in range(20):
+        s = s.undo()
+    assert s.undo() == start  # the start of the game
+    with pytest.raises(DraftError):
+        start.undo()

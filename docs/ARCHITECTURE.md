@@ -209,10 +209,16 @@ Answers "what should we pick now, and what should we save?"
   pick or ban).
 - Next: team pool and scouting endpoints, Postgres storage, accounts (coach of a team, admin).
 
-### 7. Coach web UI (`web/`)
-- Series board (score, games, locked champions per team).
-- Live draft board for the current game with the recommendation panel.
-- Opponent scouting page (pools, tendencies, what they have left).
+### 7. Coach web UI (`src/fearless/web/`) **(first version built)**
+- Server-rendered Jinja templates and one CSS file, **no JavaScript**. Every action is a form post and
+  a redirect. Role filters use CSS `:has()`, champion search a native `datalist`. The CSP has
+  `default-src 'none'` and no script source, so the browser enforces it.
+- `board.py` decides what to show; templates only print it. `routes.py` shares the API's series store.
+- Forms send back the draft version they were made from. A stale page or double click changes nothing.
+- "Worth banning" = P(opponent picks it next) × win points it gives them. This ordering is a
+  heuristic: the two parts are evaluated separately, their product is not.
+- Trade-off: two people on one board must reload to see each other's changes.
+- Next: opponent scouting page (pools, tendencies, what they have left), accounts.
 
 ### Fearless rules engine (`src/fearless/draft.py`) **(built)**
 - Immutable state: every action returns a new `Series`, so the planner can explore branches

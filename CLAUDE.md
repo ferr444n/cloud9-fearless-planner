@@ -37,6 +37,8 @@ Read first: [DEVLOG.md](DEVLOG.md) (history and decisions), [TODO.md](TODO.md) (
   (`gh` isn't installed). Never merge into `main` yourself.
 
 ## Rules for working here
+- The coach pages (`src/fearless/web/`) are HTML and CSS only: no JavaScript, no inline styles (the CSP
+  blocks both), no outside requests.
 - After a session that changes things, add an entry at the top of DEVLOG.md and tick items in TODO.md.
 - Keep `draft.py` immutable: every transition returns a new `Series`. The planner depends on it.
 - Evaluate models with time-based splits only.

@@ -37,7 +37,8 @@ Coaches track this today in spreadsheets, by hand, between games and under time 
 | **Roles:** each player's role inferred from map positions (GRID leaves it empty); suggestions only fill open roles | Done |
 | **Series planner:** which champions to use now and which to save, with the cost of each | Planned |
 | Plain-language explanations of each recommendation | Planned |
-| Coach-facing web UI: series board, live draft board, opponent scouting | Planned |
+| **Coach board:** live draft, best options, opponent's likely move, Fearless locks. HTML and CSS only, no JavaScript | Done (first version) |
+| Opponent scouting page, coach and admin accounts | Planned |
 
 ## How it works
 
@@ -62,6 +63,20 @@ flowchart LR
    can't change the ranking or add facts.
 
 Full design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## The coach board
+
+Run `uv run uvicorn fearless.api:app` and open <http://localhost:8000>. Choose the teams, then record
+each pick and ban as it happens: click a name, or type the start of it and press Enter.
+
+- **The draft strip** shows all 20 steps in true order, one row per team.
+- **Our best picks** ranks champions for our open roles. On our ban turns it becomes **Worth
+  banning**: likely opponent picks that help them, ordered by likelihood × win chance gained.
+- **Their likely next move** comes from the pick and ban model.
+- **Undo** takes back anything, including a result.
+
+The pages are plain HTML and CSS. The server sends a security policy that stops the browser from
+running any script on them.
 
 ## Quick start
 
@@ -121,6 +136,7 @@ champions locked for each team. Illegal actions return `422` with the reason.
 | POST | `/series/{id}/actions` | Next ban or pick |
 | POST | `/series/{id}/result` | Record the game winner |
 | GET | `/teams` | Teams known from the data, strongest first (use these names in a series) |
+| POST | `/series/{id}/undo` | Take back the last result, pick, ban or game start |
 | GET | `/series/{id}/predictions?team=…` | What `team` will probably pick or ban next |
 | GET | `/series/{id}/recommendations?team=…&role=…` | Rank the champions `team` can legally pick now, for its open roles (`role` optional: TOP, JUNGLE, MID, BOT, SUPPORT) |
 
@@ -174,6 +190,7 @@ src/fearless/
   features/       As-of features: champion strength, Elo, team pools
   models/         Win and pick models, walk-forward evaluation, MLflow tracking
   planner/        Draft scorer, roles, pick/ban prediction (series planner next)
+  web/            Coach pages: templates and CSS, no JavaScript
   explain/        LLM explanation layer                 (planned)
 web/              Coach web UI                          (planned)
 infra/            Terraform and deployment              (planned)

@@ -17,6 +17,7 @@ from fearless.draft import DraftError, FearlessMode, Series
 from fearless.ingest import config
 from fearless.planner.predict import PickPredictor
 from fearless.planner.scorer import DraftScorer
+from fearless.web.routes import mount_web
 
 
 class Role(StrEnum):
@@ -148,6 +149,12 @@ def record_result(series_id: str, body: Result) -> dict:
     return _apply(series_id, lambda s: s.record_result(body.winner))
 
 
+@app.post("/series/{series_id}/undo")
+def undo(series_id: str) -> dict:
+    """Take back the last result, pick, ban or game start."""
+    return _apply(series_id, lambda s: s.undo())
+
+
 @cache
 def get_scorer() -> DraftScorer:
     """Load the draft scorer once (after fearless-ingest, -features and -train-win)."""
@@ -229,3 +236,7 @@ def predictions(series_id: str, team: str, limit: int = Query(10, ge=1, le=200))
     if result is None:
         raise HTTPException(409, f"{team} has no picks or bans left in this game")
     return asdict(result)
+
+
+# The coach pages. Lambdas, so the models load on first use and tests can replace them.
+mount_web(app, _series, scorer=lambda: get_scorer(), predictor=lambda: get_predictor())

@@ -53,7 +53,9 @@ Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). History: [DEVLOG.md]
 - [x] **Roles:** inferred from map positions + each player's usual role; scorer suggests open roles only, `role=` filter (branch `feat/roles`)
 - [ ] Revisit the "contested champion" penalty (−0.12 per SD): real effect or blind-pick artefact?
 - [ ] Move API storage from memory to Postgres
-- [ ] Web UI v1 for coaches: series board + draft board + recommendations + opponent predictions (branch `feat/web-ui`, next)
+- [x] Web UI v1 for coaches: draft board + recommendations + opponent predictions, HTML and CSS only (branch `feat/web-ui`)
+- [ ] UI changes from the user's review
+- [ ] Accounts also need CSRF protection on the forms
 - [ ] Accounts and permissions, after the UI: coach (tied to one team) and admin (every team against every team)
 
 ## Phase 3: polish and deploy (Jan 3–7)

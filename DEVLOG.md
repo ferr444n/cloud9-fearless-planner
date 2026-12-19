@@ -3,6 +3,23 @@
 Newest first. Each entry: what was done, what was decided and why, and what's next.
 A new session should read this, then [TODO.md](TODO.md).
 
+## 2026-12-19 (coach board): branch `feat/web-ui`, from `main`
+
+- PR #6 (pick model) merged. New `src/fearless/web/`: home page, draft board, one stylesheet.
+- **Decision (user):** HTML and CSS only, to stand out from JavaScript front ends, and keep it minimal.
+  A CSP without any script source enforces it; tests check it.
+- Design: a coach's tactics board. The main element is the 20-step draft strip. Blue and red only mean
+  sides, yellow only means "on the clock". Font: Archivo (OFL), stored in the repo.
+- `Series.undo()` in the engine, also `POST /series/{id}/undo`. `predict(kind=...)` asks for the next pick
+  during a ban phase ("Worth banning").
+- Forms carry the draft version, so stale pages and double clicks change nothing (409).
+- Checked by playing a full game in Chrome with JavaScript off, plus Firefox and a phone width.
+- Series still live in memory: a restart loses them.
+- Fixed: without a warehouse, DuckDB's own error type turned the planned 503 into a 500 (pages and API).
+  docker-compose now mounts `data/` read-only, so suggestions work in the container.
+- 12 new tests (113 total). The made-up test league moved to `tests/league_fixtures.py`.
+- **Next:** the user's review, then accounts (coach of a team, admin).
+
 ## 2026-12-19 (pick model): branch `feat/pick-model`, from `main`
 
 - PR #5 (roles) merged. New: `features/candidates.py` (shared features), `models/picks.py`,

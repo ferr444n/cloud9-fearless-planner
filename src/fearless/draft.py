@@ -247,6 +247,19 @@ class Series:
         self._check_team(winner)
         return replace(self, games=(*self.games[:-1], replace(game, winner=winner)))
 
+    def undo(self) -> Series:
+        """Take back the last thing recorded: a result, a pick or ban, or the start of a game."""
+        if not self.games:
+            raise DraftError("nothing to undo")
+        last = self.games[-1]
+        if last.winner is not None:
+            last = replace(last, winner=None)
+        elif last.actions:
+            last = replace(last, actions=last.actions[:-1])
+        else:
+            return replace(self, games=self.games[:-1])
+        return replace(self, games=(*self.games[:-1], last))
+
     # --- helpers --------------------------------------------------------------
 
     def _require_game(self) -> Game:

@@ -155,6 +155,8 @@ class DraftScorer:
 
     @classmethod
     def from_files(cls, scorer_path: Path, warehouse_path: Path) -> DraftScorer:
+        if not warehouse_path.exists():  # DuckDB would raise its own error type
+            raise FileNotFoundError(warehouse_path)
         with duckdb.connect(str(warehouse_path), read_only=True) as con:
             snapshot = Snapshot.load(con)
         return cls(ScorerWeights.load(scorer_path), snapshot)
