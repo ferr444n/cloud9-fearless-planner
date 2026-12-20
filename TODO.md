@@ -53,7 +53,15 @@ Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). History: [DEVLOG.md]
 - [x] **Roles:** inferred from map positions + each player's usual role; scorer suggests open roles only, `role=` filter (branch `feat/roles`)
 - [ ] Revisit the "contested champion" penalty (−0.12 per SD): real effect or blind-pick artefact?
 - [ ] Move API storage from memory to Postgres
-- [ ] Web UI v1 for coaches: series board + draft board + recommendations + opponent predictions (branch `feat/web-ui`, next)
+- [x] Web UI v1 for coaches: draft board + recommendations + opponent predictions, first HTML and CSS only (branch `feat/web-ui`)
+- [x] UI rebuilt in React and TypeScript, with champion images and team logos (branch `feat/react-ui`)
+- [x] Reasons behind each suggestion, and a win chance for the draft (branch `feat/draft-odds`)
+- [ ] Before the public demo or video: permission for the Cloud9 and JetBrains logos, or leave them out
+- [x] Validation on hidden series and patch-aware pick and ban model (branch `feat/patch-aware`)
+- [ ] Bans without fresh data: try a model trained for old data (it did better in the patch experiment)
+- [ ] Ask the organizers whether newer match data is coming: it ends at patch 16.17
+- [ ] Try features the draft score lacks: matchups, synergy, player on champion (keep only if they pass the check)
+- [ ] Accounts also need CSRF protection on the forms
 - [ ] Accounts and permissions, after the UI: coach (tied to one team) and admin (every team against every team)
 
 ## Phase 3: polish and deploy (Jan 3–7)

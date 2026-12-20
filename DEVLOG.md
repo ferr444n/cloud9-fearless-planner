@@ -3,6 +3,61 @@
 Newest first. Each entry: what was done, what was decided and why, and what's next.
 A new session should read this, then [TODO.md](TODO.md).
 
+## 2026-12-19 (validation and patches): branch `feat/patch-aware`, from `feat/draft-odds`
+
+- User's questions: how do we know it works, and what happens on a new patch?
+- `fearless-validate`: exam on the latest 15 series, hidden from training. Picks and bans work, the
+  winner from team strength partly, the draft's win chance doesn't. Details in docs/VALIDATION.md.
+- New: pick and ban rates on the current patch (2 features). Bans 48.3% → 54.4% in the top 5, picks
+  45.2% → 49.5% (games before mid-August).
+- `fearless-patches` reads Riot's patch notes (48 patches, 1,666 champion changes). As model features
+  they didn't help in three different tests, so they are only shown on the board.
+- Without refreshing the data, ban predictions drop to 26.7%: no better than the most popular.
+- The pick model must be retrained after pulling this branch (`fearless-train-picks`).
+
+## 2026-12-19 (reasons and win chance): branch `feat/draft-odds`, from `feat/react-ui`
+
+- **Decisions (user):** no team logos; add the Cloud9 × JetBrains logos; show reasoning and a win chance.
+- Every suggestion has a "Why" with real records and the points each one is worth.
+- `planner/odds.py`: win chance from strength and side, moved by each pick. Same comparison as `rank`.
+- `fearless-check-draft` replayed 1,154 past games: log loss 0.6273 → 0.6268 with the draft, gain 0.0005
+  (95%: −0.0031 to +0.0037), accuracy 66.1% → 65.5%. Not proven, so the board says "not a forecast".
+  Teams the draft favoured by 2–4 points won 59.0% (shown 56.5%); by 4 or more, 54.1% (shown 58.3%).
+- Event logos are off by default and never committed: the rules limit the sponsor's branding in
+  submissions. Without them the app writes the names as text.
+- **Next:** the user's review, then accounts and a database.
+
+## 2026-12-19 (React app): branch `feat/react-ui`, from `feat/web-ui`
+
+- **Decision (user):** replace the HTML and CSS pages with a JavaScript stack, look more professional, add
+  champion pictures and team logos. Chosen: React, TypeScript, Vite. The Jinja templates are gone.
+- The board's logic stayed in Python: `board.py` now returns JSON (`GET /series/{id}/board`).
+- New: the same board works on several screens (version check every 2 s), search filters as you type.
+- The board version now includes a checksum, so an undone and replaced pick counts as a change.
+- `fearless-assets` downloads images to `data/assets/` (not committed). Champions: Riot's Data Dragon,
+  with Riot's legal notice. Team logos: Wikimedia Commons has 11; off by default because the hackathon
+  rules forbid third-party trademarks without permission. Leaguepedia's image host refuses downloads.
+- Checked by playing a full game in Chrome with a second screen open, a phone width, and in Docker.
+- CI has a `web` job (tests and build). The Docker image builds the app in a Node stage.
+- **Next:** the user's review, then accounts (coach of a team, admin).
+
+## 2026-12-19 (coach board): branch `feat/web-ui`, from `main`
+
+- PR #6 (pick model) merged. New `src/fearless/web/`: home page, draft board, one stylesheet.
+- **Decision (user):** HTML and CSS only, to stand out from JavaScript front ends, and keep it minimal.
+  A CSP without any script source enforces it; tests check it.
+- Design: a coach's tactics board. The main element is the 20-step draft strip. Blue and red only mean
+  sides, yellow only means "on the clock". Font: Archivo (OFL), stored in the repo.
+- `Series.undo()` in the engine, also `POST /series/{id}/undo`. `predict(kind=...)` asks for the next pick
+  during a ban phase ("Worth banning").
+- Forms carry the draft version, so stale pages and double clicks change nothing (409).
+- Checked by playing a full game in Chrome with JavaScript off, plus Firefox and a phone width.
+- Series still live in memory: a restart loses them.
+- Fixed: without a warehouse, DuckDB's own error type turned the planned 503 into a 500 (pages and API).
+  docker-compose now mounts `data/` read-only, so suggestions work in the container.
+- 12 new tests (113 total). The made-up test league moved to `tests/league_fixtures.py`.
+- **Next:** the user's review, then accounts (coach of a team, admin).
+
 ## 2026-12-19 (pick model): branch `feat/pick-model`, from `main`
 
 - PR #5 (roles) merged. New: `features/candidates.py` (shared features), `models/picks.py`,

@@ -40,11 +40,14 @@ class NextAction:
     known_team: bool  # False: no games in the data, so only the meta and roles are used
 
 
-def next_step_for(game: Game, team: str) -> tuple[int, str] | None:
-    """(step 1-20, "pick" | "ban") of `team`'s next action in this draft, or None if it's done."""
+def next_step_for(game: Game, team: str, kind: str | None = None) -> tuple[int, str] | None:
+    """(step 1-20, "pick" | "ban") of `team`'s next action in this draft, or None if it's done.
+
+    With `kind`, its next pick or its next ban, skipping the other.
+    """
     for i in range(len(game.actions), len(DRAFT_ORDER)):
         slot, action = DRAFT_ORDER[i]
-        if game.drafter(slot) == team:
+        if game.drafter(slot) == team and kind in (None, action.value):
             return i + 1, action.value
     return None
 
@@ -65,11 +68,13 @@ class PickPredictor:
         self.weights = {k: np.array([w[f] for f in FEATURES]) for k, w in weights.items()}
         self.team_ids = team_ids
         self.state = state
-        self.blocks = GameBlocks(names, state, roles, state.last_update)
+        self.blocks = GameBlocks(names, state, roles, state.last_update, state.last_patch)
 
     @classmethod
     def from_files(cls, model_path: Path, warehouse_path: Path) -> PickPredictor:
         model = json.loads(model_path.read_text())
+        if not warehouse_path.exists():  # DuckDB would raise its own error type
+            raise FileNotFoundError(warehouse_path)
         with duckdb.connect(str(warehouse_path), read_only=True) as con:
             games, _ = load_games(con)
             team_ids = {
@@ -89,10 +94,15 @@ class PickPredictor:
         weights = {kind: m["weights"] for kind, m in model["kinds"].items()}
         return cls(weights, model["champions"], state, roles, team_ids)
 
-    def predict(self, series: Series, team: str, limit: int = 10) -> NextAction | None:
-        """`team`'s next pick or ban in the current game, or None if it has no action left."""
+    def predict(
+        self, series: Series, team: str, limit: int = 10, kind: str | None = None
+    ) -> NextAction | None:
+        """`team`'s next action in the current game, or None if it has none left.
+
+        `kind` asks for its next "pick" or "ban" specifically.
+        """
         game = series.current_game
-        upcoming = next_step_for(game, team) if game else None
+        upcoming = next_step_for(game, team, kind) if game else None
         if upcoming is None:
             return None
         step, kind = upcoming

@@ -18,6 +18,10 @@ dependencies = [
 fearless-ingest = "fearless.ingest.__main__:main"
 fearless-features = "fearless.features.__main__:main"
 fearless-train-win = "fearless.models.__main__:main"
+fearless-check-draft = "fearless.models.check_draft:main"
+fearless-validate = "fearless.models.validate:main"
+fearless-patches = "fearless.patches:main"
+fearless-assets = "fearless.assets:main"
 fearless-train-picks = "fearless.models.train_picks:main"
 
 [dependency-groups]

@@ -209,10 +209,28 @@ Answers "what should we pick now, and what should we save?"
   pick or ban).
 - Next: team pool and scouting endpoints, Postgres storage, accounts (coach of a team, admin).
 
-### 7. Coach web UI (`web/`)
-- Series board (score, games, locked champions per team).
-- Live draft board for the current game with the recommendation panel.
-- Opponent scouting page (pools, tendencies, what they have left).
+### 7. Coach web UI (`web/` and `src/fearless/web/`) **(built)**
+- **App (`web/`):** React, TypeScript and Vite, with no other runtime libraries. It only displays and
+  sends actions: draft rules and model logic stay in Python.
+- **Data:** `GET /series/{id}/board?us=a|b` (`board.py`) returns everything the board shows for one team.
+- **Stale screens:** each action carries the board version it was decided on. If the draft has moved on,
+  the server answers 409, changes nothing, and the app reloads the board.
+- **Several screens:** open boards ask `GET /series/{id}/version` every 2 seconds and reload when it
+  changed. Simple, and enough for a staff of a few people; WebSockets would add state on the server.
+- **One server:** FastAPI serves the built app (`web/dist`). A strict CSP only allows files and requests
+  from our own address. The Docker image builds the app in a Node stage.
+- **Images:** `fearless-assets` stores them in `data/assets/`. Without them the app shows initials.
+- **Win chance (`planner/odds.py`):** Elo and side, then each pick adds its log-odds against the average
+  champion that fitted at that moment. `rank` uses the same comparison, so a suggestion's points are
+  what the pick then adds. `fearless-check-draft` tests it on past games: no clear gain over Elo, and
+  the board says so.
+- **Patches:** the pick and ban model has the rates on the current patch, next to the long-run ones.
+  `patches.py` reads Riot's notes and marks champions changed since our data stops. The notes add no
+  points: they didn't improve predictions ([VALIDATION.md](VALIDATION.md)).
+- **Reasons (`planner/explain.py`):** plain season records next to the points of each feature.
+- "Worth banning" = P(opponent picks it next) × win points it gives them. This ordering is a
+  heuristic: the two parts are evaluated separately, their product is not.
+- Next: opponent scouting page (pools, tendencies, what they have left), accounts.
 
 ### Fearless rules engine (`src/fearless/draft.py`) **(built)**
 - Immutable state: every action returns a new `Series`, so the planner can explore branches

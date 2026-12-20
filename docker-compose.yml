@@ -3,5 +3,7 @@ services:
     build: .
     ports:
       - "8000:8000"
+    volumes:
+      - ./data:/app/data:ro  # warehouse and model weights (licensed: never in the image)
     restart: unless-stopped
   # Coming next: postgres (match data + features), mlflow (experiment tracking), web (coach UI)

@@ -37,7 +37,8 @@ Coaches track this today in spreadsheets, by hand, between games and under time 
 | **Roles:** each player's role inferred from map positions (GRID leaves it empty); suggestions only fill open roles | Done |
 | **Series planner:** which champions to use now and which to save, with the cost of each | Planned |
 | Plain-language explanations of each recommendation | Planned |
-| Coach-facing web UI: series board, live draft board, opponent scouting | Planned |
+| **Coach board:** live draft, best options, opponent's likely move, Fearless locks. React and TypeScript, live on several screens | Done |
+| Opponent scouting page, coach and admin accounts | Planned |
 
 ## How it works
 
@@ -62,6 +63,64 @@ flowchart LR
    can't change the ranking or add facts.
 
 Full design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## The coach board
+
+Build the app once (needs Node 18.18 or newer), download the champion images, and start the server:
+
+```bash
+cd web && npm ci && npm run build && cd ..
+uv run fearless-assets
+uv run uvicorn fearless.api:app
+```
+
+Open <http://localhost:8000>, choose the teams, then record each pick and ban as it happens: click a
+champion, or type part of the name and press Enter (`/` jumps to the search).
+
+- **The draft** shows both teams' picks and bans. Empty slots show their number in the draft order.
+- **Our best picks** ranks champions for our open roles. On our ban turns it becomes **Worth
+  banning**: likely opponent picks that help them, ordered by likelihood × win chance gained.
+- **Why** opens the evidence behind a suggestion: the team's record with the champion, how pro teams do
+  with it lately, how contested it is, and how often the opponent bans it, each with its points.
+- **Win chance** starts from team strength and side; every pick then moves it by its points.
+- **Their likely next move** comes from the pick and ban model.
+- **Undo** takes back anything, including a result.
+- Several people can open the same board: changes appear on every screen within about 2 seconds.
+
+To work on the app, keep the server running and start `npm run dev` in `web/`: it reloads on save.
+
+### Images and rights
+
+Images are downloaded to `data/assets/`, which is never committed and never in the Docker image.
+
+- **Champions** come from Riot's Data Dragon. Riot's policy allows this with its legal notice, which
+  the app shows at the bottom.
+- **Cloud9 and JetBrains logos** need their permission before we show them in public, so the app writes
+  "Cloud9 × JetBrains" as text. For private use, `uv run fearless-assets --event-logos` downloads them,
+  and running it without the option removes them.
+
+### Does it work?
+
+`uv run --group ml fearless-validate` hides the latest 15 series and replays them. The champion really
+picked was in our top 5 43.6% of the time (most popular champions: 22.1%), and for bans 50.3% (28.6%).
+Without fresh data, ban predictions stop being useful. All results, good and bad:
+[docs/VALIDATION.md](docs/VALIDATION.md).
+
+`uv run fearless-patches` reads Riot's patch notes. The board marks champions that changed since the
+patch our data stops at.
+
+### Can you trust the win chance?
+
+Use it to compare options, not as a forecast. `uv run --group ml fearless-check-draft` replays past
+games with only what was known before each one (1,154 games):
+
+| Prediction | Log loss (lower is better) | Accuracy |
+|---|---|---|
+| Team strength and side | 0.6273 | **66.1%** |
+| The same, plus the draft | 0.6268 | 65.5% |
+
+The gain is 0.0005 (95% range: −0.0031 to +0.0037), so it could be zero. The board says so next to the
+number. Not counted: lane matchups, champion synergy, who plays the champion, saving it for later.
 
 ## Quick start
 
@@ -121,6 +180,8 @@ champions locked for each team. Illegal actions return `422` with the reason.
 | POST | `/series/{id}/actions` | Next ban or pick |
 | POST | `/series/{id}/result` | Record the game winner |
 | GET | `/teams` | Teams known from the data, strongest first (use these names in a series) |
+| POST | `/series/{id}/undo` | Take back the last result, pick, ban or game start |
+| GET | `/series/{id}/board?us=a` | Everything the coach board shows, for team a or b |
 | GET | `/series/{id}/predictions?team=…` | What `team` will probably pick or ban next |
 | GET | `/series/{id}/recommendations?team=…&role=…` | Rank the champions `team` can legally pick now, for its open roles (`role` optional: TOP, JUNGLE, MID, BOT, SUPPORT) |
 
@@ -174,6 +235,8 @@ src/fearless/
   features/       As-of features: champion strength, Elo, team pools
   models/         Win and pick models, walk-forward evaluation, MLflow tracking
   planner/        Draft scorer, roles, pick/ban prediction (series planner next)
+  web/            What the board shows, and serving the app
+  assets.py       Downloads the champion images
   explain/        LLM explanation layer                 (planned)
 web/              Coach web UI                          (planned)
 infra/            Terraform and deployment              (planned)

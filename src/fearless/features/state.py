@@ -21,6 +21,7 @@ from datetime import datetime
 class FeatureConfig:
     champion_half_life_days: float = 60.0  # meta shifts every patch (~2 weeks)
     team_half_life_days: float = 120.0  # rosters and pools change more slowly
+    patch_prior_games: float = 15.0  # rates on a new patch start from the long-run rates
     prior_games: float = 10.0  # win rates are pulled toward 50% as if from this many games
     elo_start: float = 1500.0
     elo_k: float = 32.0
@@ -107,6 +108,10 @@ class FeatureState:
         self._team_champ_games: dict[tuple[str, str], Decayed] = defaultdict(Decayed)
         self._team_champ_wins: dict[tuple[str, str], Decayed] = defaultdict(Decayed)
         self._team_champ_bans: dict[tuple[str, str], Decayed] = defaultdict(Decayed)
+        self.last_patch: str | None = None
+        self._patch_games: dict[str, int] = defaultdict(int)
+        self._patch_picks: dict[tuple[str, str], int] = defaultdict(int)
+        self._patch_bans: dict[tuple[str, str], int] = defaultdict(int)
 
     # --- team strength ------------------------------------------------------------
 
@@ -137,6 +142,21 @@ class FeatureState:
             pick_rate=pick_rate,
             ban_rate=ban_rate,
             presence=pick_rate + ban_rate,
+        )
+
+    def patch_games(self, patch: str | None) -> int:
+        return self._patch_games.get(patch, 0) if patch else 0
+
+    def patch_rates(self, name: str, patch: str | None, now: datetime) -> tuple[float, float]:
+        """(pick rate, ban rate) on this patch. With no games on it yet, the long-run rates; every
+        game on the patch then counts for more, so a new meta takes over within a few series."""
+        long_run, n = self.champion(name, now), self.patch_games(patch)
+        k = self.config.patch_prior_games
+        picks = self._patch_picks.get((patch, name), 0) if patch else 0
+        bans = self._patch_bans.get((patch, name), 0) if patch else 0
+        return (
+            (picks + k * long_run.pick_rate) / (n + k),
+            (bans + k * long_run.ban_rate) / (n + k),
         )
 
     def champions_seen(self) -> set[str]:
@@ -172,6 +192,14 @@ class FeatureState:
         chl, thl = cfg.champion_half_life_days, cfg.team_half_life_days
 
         self._all_games.add(1.0, now, chl)
+        if game.patch:
+            self.last_patch = game.patch
+            self._patch_games[game.patch] += 1
+            for team in (game.blue_team, game.red_team):
+                for champ in game.picks.get(team, ()):
+                    self._patch_picks[(game.patch, champ)] += 1
+                for champ in game.bans.get(team, ()):
+                    self._patch_bans[(game.patch, champ)] += 1
         for team in (game.blue_team, game.red_team):
             won = 1.0 if game.winner == team else 0.0
             self._team_total[team].add(1.0, now, thl)

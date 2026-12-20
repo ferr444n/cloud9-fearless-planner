@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import datetime
 
 import duckdb
 import numpy as np
@@ -80,8 +81,11 @@ def champion_names(con: duckdb.DuckDBPyConnection) -> list[str]:
 
 
 def build_decisions(
-    con: duckdb.DuckDBPyConnection, config: FeatureConfig | None = None
+    con: duckdb.DuckDBPyConnection,
+    config: FeatureConfig | None = None,
+    freeze_at: datetime | None = None,
 ) -> dict[str, Decisions]:
+    """`freeze_at`: from then on, predict with what was known at that moment (no data refresh)."""
     games, steps = load_games(con)
     roles_by_game = load_roles(con)
     names = champion_names(con)
@@ -91,8 +95,12 @@ def build_decisions(
     xs = {k: [] for k in KINDS}
     chosen = {k: [] for k in KINDS}
     meta = {k: [] for k in KINDS}
-    for game, state in iter_with_state(games, config):
-        blocks = GameBlocks(names, state, roles, game.started_at)
+    for game, state in iter_with_state(games, config, freeze_at):
+        frozen = freeze_at is not None and game.started_at >= freeze_at
+        now, patch = game.started_at, game.patch
+        if frozen:  # as the live app does between refreshes
+            now, patch = state.last_update, state.last_patch
+        blocks = GameBlocks(names, state, roles, now, patch)
         used: set[str] = set()
         picks: dict[str, list[str]] = {game.blue_team: [], game.red_team: []}
         series_locked = frozenset(locked[game.series_id])
@@ -121,7 +129,7 @@ def build_decisions(
             if s.type == "pick":
                 picks[s.team_id].append(s.champion)
         locked[game.series_id] |= set(picks[game.blue_team]) | set(picks[game.red_team])
-        for champ, role in roles_by_game.get(game.game_id, ()):
+        for champ, role in () if frozen else roles_by_game.get(game.game_id, ()):
             roles.add(champ, role)
 
     out = {}

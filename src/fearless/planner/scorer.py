@@ -71,6 +71,11 @@ class Snapshot:
     pools: dict[tuple[str, str], tuple[float, float, float]] = field(default_factory=dict)
     # (team id, champion) -> (decayed games, smoothed win rate, ban share)
     roles: RoleModel | None = None  # None if the warehouse predates role inference
+    # Plain counts for the season, to show next to a suggestion: (won, games)
+    season: int | None = None  # year of the latest game
+    champion_records: dict[str, tuple[int, int]] = field(default_factory=dict)
+    recent_win_rates: dict[str, float] = field(default_factory=dict)  # recent games count more
+    team_records: dict[tuple[str, str], tuple[int, int]] = field(default_factory=dict)
 
     @classmethod
     def load(cls, con: duckdb.DuckDBPyConnection) -> Snapshot:
@@ -94,6 +99,21 @@ class Snapshot:
                 "select team_id, champion, games, win_rate, ban_share from team_pool_snapshot"
             ).fetchall()
         }
+        s.recent_win_rates = dict(
+            con.execute(
+                "select champion, wins / games from champion_snapshot where games >= 1"
+            ).fetchall()
+        )
+        s.season = con.execute("select year(max(started_at)) from game_features").fetchone()[0]
+        for team, champ, won, games in con.execute(
+            "select p.team_id, p.champion, count(*) filter (p.won), count(*) from pick_features p "
+            "join game_features g using (game_id) "
+            "where year(g.started_at) = ? and g.winner_team_id is not null group by 1, 2",
+            [s.season],
+        ).fetchall():
+            s.team_records[(team, champ)] = (won, games)
+            w, n = s.champion_records.get(champ, (0, 0))
+            s.champion_records[champ] = (w + won, n + games)
         has_roles = con.execute(
             "select count(*) from information_schema.tables where table_name = 'champion_roles'"
         ).fetchone()[0]
@@ -133,6 +153,14 @@ class Option:
 
 
 @dataclass(frozen=True)
+class PickEdge:
+    """What one pick adds to its team's log-odds, against an average pick at that moment."""
+
+    edge: float
+    parts: dict[str, float]  # label -> share of `edge`
+
+
+@dataclass(frozen=True)
 class Recommendations:
     team: str
     opponent: str
@@ -155,6 +183,8 @@ class DraftScorer:
 
     @classmethod
     def from_files(cls, scorer_path: Path, warehouse_path: Path) -> DraftScorer:
+        if not warehouse_path.exists():  # DuckDB would raise its own error type
+            raise FileNotFoundError(warehouse_path)
         with duckdb.connect(str(warehouse_path), read_only=True) as con:
             snapshot = Snapshot.load(con)
         return cls(ScorerWeights.load(scorer_path), snapshot)
@@ -178,6 +208,29 @@ class DraftScorer:
         ) * self.weights.blue_side_log_odds
         return math.log(p / (1 - p)) + side_edge
 
+    def _fits(self, picked: list[str], candidates, role: str | None = None) -> dict:
+        """Candidates that can play a role still open next to `picked`."""
+        slots = self.snapshot.roles.slots(picked)
+        found = {c: self.snapshot.roles.fit(picked, c, role, slots) for c in candidates}
+        return {c: f for c, f in found.items() if f is not None}
+
+    def pick_edge(
+        self, team: str, opponent: str, champion: str, available, picked: list[str]
+    ) -> PickEdge:
+        """Compare a pick with the average champion the team could have picked instead.
+
+        Same comparison as `rank`, so a suggestion's points are what the pick then adds.
+        """
+        ids = self.snapshot.team_ids.get(team), self.snapshot.team_ids.get(opponent)
+        others = self._fits(picked, available) if self.snapshot.roles is not None else available
+        scored = [self.contributions(*ids, c) for c in others]
+        mine = self.contributions(*ids, champion)
+        parts = {
+            LABELS[f]: mine[f] - sum(s[f] for s in scored) / len(scored) if scored else 0.0
+            for f in _FEATURES
+        }
+        return PickEdge(sum(parts.values()), parts)
+
     def rank(
         self,
         team: str,
@@ -187,8 +240,10 @@ class DraftScorer:
         limit: int = 10,
         picked: list[str] | tuple[str, ...] = (),
         role: str | None = None,
+        draft_log_odds: float = 0.0,
     ) -> Recommendations:
         """`picked`: the team's picks so far in this game. `role`: only suggest for this role.
+        `draft_log_odds`: what the picks so far add for `team` (see `fearless.planner.odds`).
 
         With role data, candidates must fit a role still open next to `picked`; options are
         compared with an average candidate that fits.
@@ -200,11 +255,11 @@ class DraftScorer:
         fits = {}
         current = roles.assign(picked)[0] if roles is not None else {}
         if roles is not None:
-            slots = roles.slots(picked)
-            fits = {c: roles.fit(picked, c, role, slots) for c in candidates}
-            candidates = {c for c, f in fits.items() if f is not None}
+            fits = self._fits(picked, candidates, role)
+            candidates = set(fits)
         base = self.base_log_odds(team, opponent, side)
-        p0 = _sigmoid(base)
+        now = base + draft_log_odds
+        p0 = _sigmoid(now)
         scored = {c: self.contributions(team_id, opp_id, c) for c in candidates}
         totals = {c: sum(parts.values()) for c, parts in scored.items()}
         n = len(scored) or 1
@@ -214,7 +269,7 @@ class DraftScorer:
         options = [
             Option(
                 champion=c,
-                win_points=round((_sigmoid(base + totals[c] - average) - p0) * 100, 2),
+                win_points=round((_sigmoid(now + totals[c] - average) - p0) * 100, 2),
                 reasons={
                     LABELS[f]: round((v - feature_avg[f]) * slope, 2)
                     for f, v in scored[c].items()
@@ -237,7 +292,7 @@ class DraftScorer:
         return Recommendations(
             team=team,
             opponent=opponent,
-            base_win_probability=round(p0, 3),
+            base_win_probability=round(_sigmoid(base), 3),
             options=options[:limit],
             known_teams=team_id is not None and opp_id is not None,
             open_roles=roles.open_roles(picked) if roles is not None else [],

@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import datetime
 
 import duckdb
 
@@ -73,16 +74,18 @@ def load_games(
 
 
 def iter_with_state(
-    games: list[GameRecord], config: FeatureConfig | None = None
+    games: list[GameRecord], config: FeatureConfig | None = None, freeze_at: datetime | None = None
 ) -> Iterator[tuple[GameRecord, FeatureState]]:
     """Yield each game with the state *before* it; the state is updated after the consumer resumes.
 
     This is the only safe way to build training rows: features never include the game itself.
+    From `freeze_at` on, the state stops learning, like an app whose data isn't refreshed.
     """
     state = FeatureState(config)
     for game in games:
         yield game, state
-        state.update(game)
+        if freeze_at is None or game.started_at < freeze_at:
+            state.update(game)
 
 
 @dataclass

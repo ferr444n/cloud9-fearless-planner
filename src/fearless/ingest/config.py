@@ -27,6 +27,30 @@ def pick_model_path() -> Path:
     return Path(env) if env else REPO_ROOT / "data" / "models" / "pick_model.json"
 
 
+def draft_check_path() -> Path:
+    """What `fearless-check-draft` found: `FEARLESS_DRAFT_CHECK`, or in `data/models/`."""
+    env = os.environ.get("FEARLESS_DRAFT_CHECK")
+    return Path(env) if env else REPO_ROOT / "data" / "models" / "draft_check.json"
+
+
+def patches_path() -> Path:
+    """Champion changes per patch: `FEARLESS_PATCHES`, or `data/patches/changes.json`."""
+    env = os.environ.get("FEARLESS_PATCHES")
+    return Path(env) if env else REPO_ROOT / "data" / "patches" / "changes.json"
+
+
+def images_dir() -> Path:
+    """Downloaded images: `FEARLESS_IMAGES`, or `data/assets`."""
+    env = os.environ.get("FEARLESS_IMAGES")
+    return Path(env) if env else REPO_ROOT / "data" / "assets"
+
+
+def web_dir() -> Path:
+    """The built web app: `FEARLESS_WEB`, or `web/dist` (from `npm run build`)."""
+    env = os.environ.get("FEARLESS_WEB")
+    return Path(env) if env else REPO_ROOT / "web" / "dist"
+
+
 def warehouse_path() -> Path:
     """The DuckDB file: `FEARLESS_WAREHOUSE`, or `data/warehouse.duckdb` (git-ignored)."""
     env = os.environ.get("FEARLESS_WAREHOUSE")
