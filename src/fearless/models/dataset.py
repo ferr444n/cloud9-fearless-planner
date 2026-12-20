@@ -51,10 +51,12 @@ select g.game_id, g.series_id, g.started_at, g.patch, g.game_number,
        b.comfort - r.comfort as comfort_diff,
        b.team_champ_win_rate - r.team_champ_win_rate as team_champ_win_rate_diff,
        b.new_picks - r.new_picks as new_picks_diff,
-       b.opp_ban_share - r.opp_ban_share as opp_ban_share_diff
+       b.opp_ban_share - r.opp_ban_share as opp_ban_share_diff,
+       w.* exclude (game_id)
 from game_features g
 join per_team b on b.game_id = g.game_id and b.side = 'blue'
 join per_team r on r.game_id = g.game_id and r.side = 'red'
+join win_features w on w.game_id = g.game_id
 where g.winner_team_id is not null
 order by g.started_at, g.series_id, g.game_number
 """

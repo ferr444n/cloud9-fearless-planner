@@ -162,8 +162,8 @@ top 5: it should match how often the top 5 is right.
 - One feature implementation (`features/candidates.py`) for training and the API; a test checks that
   both give identical features for the same draft.
 - Caveats: the log features were chosen on the same test months, so expect slightly worse results on
-  new games. Role shares count earlier games only, but each player's usual role comes from all
-  their games, a small look-ahead.
+  new games. Features only use games that had already finished, roles included
+  ([FEATURES.md](FEATURES.md)).
 
 License constraints on models (data license section 3(d)): trained models may be used only inside
 this project and only during the hackathon. Weights are never committed or published.
@@ -224,6 +224,9 @@ Answers "what should we pick now, and what should we save?"
   champion that fitted at that moment. `rank` uses the same comparison, so a suggestion's points are
   what the pick then adds. `fearless-check-draft` tests it on past games: no clear gain over Elo, and
   the board says so.
+- **Feature groups:** patch, player, synergy and opponent ([FEATURES.md](FEATURES.md)). `models/served.py`
+  says which ones the live models use; `fearless-compare` decides which deserve it.
+- **Evidence (`planner/evidence.py`):** records of players, pairs, lanes and bans, shown without points.
 - **Patches:** the pick and ban model has the rates on the current patch, next to the long-run ones.
   `patches.py` reads Riot's notes and marks champions changed since our data stops. The notes add no
   points: they didn't improve predictions ([VALIDATION.md](VALIDATION.md)).

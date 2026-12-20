@@ -23,9 +23,10 @@ import numpy as np
 import pandas as pd
 
 from fearless.ingest import config
-from fearless.models import dataset
+from fearless.models import cache, dataset
 from fearless.models.check_draft import fit_weights, replay
-from fearless.models.picks import KINDS, ConditionalLogit, Decisions, build_decisions, popularity
+from fearless.models.picks import KINDS, Decisions, popularity
+from fearless.models.served import old_model, served_model
 
 
 def in_top(d: Decisions, p: np.ndarray, k: int = 5) -> np.ndarray:
@@ -46,7 +47,7 @@ def claimed_top(d: Decisions, p: np.ndarray, k: int = 5) -> np.ndarray:
 
 
 def exam(
-    con: duckdb.DuckDBPyConnection, n_series: int
+    con: duckdb.DuckDBPyConnection, n_series: int, folder: Path
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.Timestamp]:
     """(one row per hidden game, one row per hidden pick or ban, start of the exam)."""
     games = con.execute(
@@ -61,14 +62,15 @@ def exam(
     hidden |= games["started_at"] >= cut  # nothing from the exam period may be trained on
     test = games[hidden].set_index("game_id")
 
-    live, stale = build_decisions(con), build_decisions(con, freeze_at=cut)
+    live, stale = cache.decisions(con, folder), cache.decisions(con, folder, freeze_at=cut)
     rows = []
     for kind in KINDS:
         d, frozen = live[kind], stale[kind]
         chosen = np.flatnonzero(d.meta["game_id"].isin(test.index))
         train = d.subset(np.flatnonzero(d.meta["started_at"] < cut))
-        model, now, old = ConditionalLogit().fit(train), d.subset(chosen), frozen.subset(chosen)
+        model, now, old = served_model(kind).fit(train), d.subset(chosen), frozen.subset(chosen)
         p = model.predict(now)
+        before = old_model().fit(train).predict(now)
         rows.append(
             now.meta[["game_id", "step", "champion"]].assign(
                 kind=kind,
@@ -76,6 +78,7 @@ def exam(
                 claimed=claimed_top(now, p),
                 stale=in_top(old, model.predict(old)),
                 simple=in_top(now, popularity(train, now)),
+                before=in_top(now, before),
             )
         )
     df = dataset.load(con, champions=False)
@@ -106,6 +109,13 @@ def checks(games: pd.DataFrame, steps: pd.DataFrame) -> list[dict]:
         out.append({
             "check": f"{kind}s: real champion in our top 5",
             "result": f"{k['hit'].mean():.1%}, most popular champions {k['simple'].mean():.1%}",
+            "detail": f"{mean:+.1%} better ({low:+.1%} to {high:+.1%})",
+            "verdict": verdict(low, mean),
+        })  # fmt: skip
+        mean, low, high = interval(k["hit"] - k["before"], k["series"])
+        out.append({
+            "check": f"{kind}s: better than with the old features",
+            "result": f"{k['hit'].mean():.1%}, before {k['before'].mean():.1%}",
             "detail": f"{mean:+.1%} better ({low:+.1%} to {high:+.1%})",
             "verdict": verdict(low, mean),
         })  # fmt: skip
@@ -179,7 +189,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"No warehouse at {args.warehouse}. Run fearless-ingest first.", file=sys.stderr)
         return 2
     with duckdb.connect(str(args.warehouse), read_only=True) as con:
-        games, steps, cut = exam(con, args.series)
+        games, steps, cut = exam(con, args.series, args.warehouse.parent / "cache")
     print(f"Hidden: {games['series_id'].nunique()} series, {len(games)} games, {len(steps)} picks "
           f"and bans. Trained only on games before {cut:%Y-%m-%d}.\n")  # fmt: skip
     print("Cases (champions that were in our top 5 before they were picked or banned):")

@@ -8,17 +8,19 @@ the warehouse. Needs numpy only: no scikit-learn or scipy in the API image.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 import duckdb
 import numpy as np
 
 from fearless.draft import DRAFT_ORDER, Game, Series
-from fearless.features.build import load_games
+from fearless.features.build import current_state, load_games
 from fearless.features.candidates import FEATURES, DraftView, GameBlocks
-from fearless.features.state import FeatureState
-from fearless.planner.roles import ROLES, RoleModel
+from fearless.features.state import FeatureState, GameRecord
+from fearless.planner.roles import ROLES
 
 
 @dataclass(frozen=True)
@@ -52,23 +54,73 @@ def next_step_for(game: Game, team: str, kind: str | None = None) -> tuple[int, 
     return None
 
 
+Lineups = dict[str, dict[str, str]]  # team -> role -> player ID
+
+
+_TEST_ACCOUNT = re.compile(r"(?:[A-Z]{0,5}[ _-]?Test|test|TEST)[ _-]?\d*")
+
+
+def is_test_account(name: str) -> bool:
+    """GRID sometimes records a player under a placeholder such as "LECTest1"."""
+    return bool(_TEST_ACCOUNT.fullmatch(name))
+
+
+def replace_test_accounts(state: FeatureState, games: list[GameRecord]) -> None:
+    """In the last lineups, put the team's last real player of that role instead. The games of the
+    test account stay its own: the data doesn't say who was playing."""
+    player = state.player
+    tests = {p for p, name in player.names.items() if is_test_account(name)}
+    for team, lineup in player.lineups.items():
+        for role in [r for r, p in lineup.items() if p in tests]:
+            del lineup[role]
+            for g in reversed(games):
+                line = player.roles_in(g)[team].get(role) if team in g.players else None
+                if line and line.player_id not in tests:
+                    lineup[role] = line.player_id
+                    break
+
+
 class PickPredictor:
     def __init__(
         self,
         weights: dict[str, dict[str, float]],
         names: list[str],
         state: FeatureState,
-        roles: RoleModel,
         team_ids: dict[str, str],
+        released: datetime | None = None,
     ) -> None:
-        """weights: kind -> feature -> weight in raw feature units."""
+        """weights: kind -> feature -> weight in raw feature units. A kind may use only some of the
+        features. `released`: when the notes of the latest patch came out."""
         for kind, w in weights.items():
-            if set(w) != set(FEATURES):
+            if not w or not set(w) <= set(FEATURES):
                 raise ValueError(f"{kind} weights don't match the features: retrain the pick model")
-        self.weights = {k: np.array([w[f] for f in FEATURES]) for k, w in weights.items()}
+        self.weights = {k: np.array([w.get(f, 0.0) for f in FEATURES]) for k, w in weights.items()}
+        self.names = names
+        self.released = released
         self.team_ids = team_ids
         self.state = state
-        self.blocks = GameBlocks(names, state, roles, state.last_update, state.last_patch)
+        self._blocks: dict[str, GameBlocks] = {}
+        self.blocks = self.blocks_for({})
+
+    def blocks_for(self, lineups: Lineups) -> GameBlocks:
+        """Features with these players, by team ID. Teams not given play their last lineup."""
+        key = json.dumps(lineups, sort_keys=True)
+        if key not in self._blocks:
+            if len(self._blocks) >= 8:  # a coach trying lineups: keep the default and the new one
+                self._blocks = {"{}": self._blocks["{}"]}
+            self._blocks[key] = GameBlocks(
+                self.names, self.state, self.state.last_update, self.state.last_patch,
+                lineups, self.released,
+            )  # fmt: skip
+        return self._blocks[key]
+
+    def lineups(self, teams: dict[str, dict[str, str]]) -> Lineups:
+        """By team ID: the last lineups, with the players the coach changed (by team name)."""
+        return {
+            self.team_ids[t]: self.state.player.lineups.get(self.team_ids[t], {}) | changed
+            for t, changed in teams.items()
+            if t in self.team_ids and changed
+        }
 
     @classmethod
     def from_files(cls, model_path: Path, warehouse_path: Path) -> PickPredictor:
@@ -83,19 +135,22 @@ class PickPredictor:
                     "select t.team_id, t.name from teams t join team_snapshot using (team_id)"
                 ).fetchall()
             }
-            roles = RoleModel({})
-            for champ, role, n in con.execute(
-                "select champion, role, games from champion_roles"
-            ).fetchall():
-                roles.add(champ, role, float(n))
-        state = FeatureState()
-        for game in games:
-            state.update(game)
+        for kind, m in model["kinds"].items():
+            if list(m["weights"]) != m.get("features"):
+                raise ValueError(f"{kind} weights don't match the features: retrain the pick model")
         weights = {kind: m["weights"] for kind, m in model["kinds"].items()}
-        return cls(weights, model["champions"], state, roles, team_ids)
+        state = current_state(games)
+        replace_test_accounts(state, games)
+        released = {g.patch: g.patch_released for g in games}.get(state.last_patch)
+        return cls(weights, model["champions"], state, team_ids, released)
 
     def predict(
-        self, series: Series, team: str, limit: int = 10, kind: str | None = None
+        self,
+        series: Series,
+        team: str,
+        limit: int = 10,
+        kind: str | None = None,
+        lineups: Lineups | None = None,
     ) -> NextAction | None:
         """`team`'s next action in the current game, or None if it has none left.
 
@@ -117,18 +172,22 @@ class PickPredictor:
             team_picks=game.picks(team),
             opp_picks=game.picks(opponent),
             unavailable=locked | game.used_champions(),
+            slot="first" if game.first_pick_team == team else "second",
+            team_series_bans=tuple(c for g in series.games[:-1] for c in g.bans(team)),
+            opp_series_bans=tuple(c for g in series.games[:-1] for c in g.bans(opponent)),
         )
-        x, idx = self.blocks.candidates(view)
+        blocks = self.blocks_for(lineups or {})
+        x, idx = blocks.candidates(view)
         scores = x @ self.weights[kind]
         p = np.exp(scores - scores.max()) if len(scores) else scores
         p = p / p.sum() if len(p) else p
         order = np.argsort(-p, kind="stable")[:limit]
         role_picks = view.team_picks if kind == "pick" else view.opp_picks
-        slots = self.blocks.roles.slots(list(role_picks)) if len(role_picks) < len(ROLES) else {}
+        slots = blocks.slots(role_picks) if len(role_picks) < len(ROLES) else {}
         options = []
         for i in order:
-            champion = self.blocks.names[idx[i]]
-            fit = self.blocks.roles.fit(list(role_picks), champion, slots=slots)
+            champion = self.names[idx[i]]
+            fit = blocks.roles.fit(list(role_picks), champion, slots=slots)
             options.append(Prediction(champion, round(float(p[i]), 4), fit.role if fit else None))
         return NextAction(
             team=team,

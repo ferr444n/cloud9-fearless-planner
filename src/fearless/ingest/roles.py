@@ -21,6 +21,9 @@ from pathlib import Path
 
 import zstandard
 
+from fearless.draft import ActionType
+from fearless.ingest.drafts import SeriesDrafts
+
 ROLES = ("TOP", "JUNGLE", "MID", "BOT", "SUPPORT")
 WINDOW_SECONDS = (90, 480)  # laning phase, after players reach lane; checked on the real data
 LANE_EDGE = 2600  # top/bot lanes run along the map edges (map is about 15,000 units square)
@@ -148,6 +151,34 @@ def infer_game_roles(team_players: list[PlayerGame]) -> dict[str, str] | None:
     bot, support = sorted(left, key=lambda pid: (-worth[pid], pid))
     roles[bot], roles[support] = "BOT", "SUPPORT"
     return roles
+
+
+def starting_five(observed: list[PlayerGame], drafts: list[SeriesDrafts]) -> list[PlayerGame]:
+    """Drop the sixth player some feeds list: a substitute with no champion, with one the team
+    didn't pick, or with the same one as the player who really played it (seen on the map more)."""
+    picked: dict[tuple[str, str], set[str]] = defaultdict(set)
+    for d in drafts:
+        for g in d.games:
+            for step in g.steps:
+                if step and step.type is ActionType.PICK:
+                    picked[(g.meta.game_id, step.team_id)].add(step.champion_name)
+    teams: dict[tuple[str, str], list[PlayerGame]] = defaultdict(list)
+    for p in observed:
+        teams[(p.game_id, p.team_id)].append(p)
+    out = []
+    for key, players in teams.items():
+        if len(players) > 5 and picked.get(key):
+            best: dict[str, PlayerGame] = {}
+            for p in players:
+                seen = best.get(p.champion)
+                if p.champion in picked[key] and (
+                    seen is None or p.zones.total() > seen.zones.total()
+                ):
+                    best[p.champion] = p
+            if len(best) == 5:  # otherwise the feed's players don't match its draft
+                players = list(best.values())
+        out += players
+    return out
 
 
 def assign_roles(observed: list[PlayerGame]) -> list[PlayerRole]:

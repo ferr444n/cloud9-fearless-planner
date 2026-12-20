@@ -76,7 +76,7 @@ def test_unknown_champion_and_team_have_neutral_features():
 def test_out_of_order_update_is_rejected():
     s = FeatureState()
     s.update(game("g2", 5, A, ["Azir"], ["Vi"]))
-    with pytest.raises(ValueError, match="chronological"):
+    with pytest.raises(ValueError, match="finished"):
         s.update(game("g1", 1, A, ["Azir"], ["Vi"]))
 
 
@@ -100,7 +100,7 @@ def make_warehouse() -> duckdb.DuckDBPyConnection:
     con.execute("insert into series values ('s1', 'LEC', 'Playoffs', ?, 3)", [T0])
     for gid, n, winner, champs in (("g1", 1, A, "abcdefghij"), ("g2", 2, B, "klmnopqrst")):
         con.execute(
-            "insert into games values (?, 's1', ?, '16.1', ?, ?, ?, ?, ?, true, 'ok', null)",
+            "insert into games values (?, 's1', ?, '16.1', ?, ?, ?, ?, ?, null, true, 'ok', null)",
             [gid, n, T0 + timedelta(hours=n), A, B, A, winner],
         )
         # 10 picks: first drafter A takes steps 7, 10, 11, 18, 19; B the rest

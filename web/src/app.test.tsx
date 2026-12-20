@@ -30,6 +30,8 @@ const board = (changes: Partial<Board> = {}): Board => ({
   check: { games: 1154, proven: false },
   ours: null,
   theirs: null,
+  pockets: [],
+  lineups: null,
   champions: [
     champion("Azir"),
     champion("Vi", "open", ["Jungle"]),
@@ -119,6 +121,9 @@ test("suggestions show their reasons, the first one without a click", async () =
     note: "",
     why: [{ text: fact, points: 1.5 }],
     news: null,
+    player: null,
+    pocket: false,
+    records: [],
   });
   const rows = [row("Azir", "Alpha won 6 of 8"), row("Viktor", "Alpha won 3 of 4")];
   current = board({ ours: { title: "Our best picks", help: "", rows, clickable: true, empty: "" } });
@@ -146,7 +151,10 @@ test("says when the statistics are older than the game, and marks changed champi
       points: null,
       note: "",
       why: [],
-      news: { word: "buffed", patches: ["16.23"], lines: [line] },
+      player: null,
+    pocket: false,
+    records: [],
+    news: { word: "buffed", patches: ["16.23"], lines: [line] },
     },
   ];
   current = board({
@@ -167,4 +175,44 @@ test("without models any name can be typed", async () => {
   await userEvent.type(await screen.findByLabelText("Champion"), "Azir");
   await userEvent.click(screen.getByRole("button", { name: "Ban" }));
   expect(sent[0]?.body).toEqual({ at: "v1", champion: "Azir" });
+});
+
+test("records of the player are shown without points, with pocket picks", async () => {
+  const kled = {
+    champion: "Kled",
+    role: "Top",
+    chance: 4,
+    points: null,
+    note: "",
+    why: [],
+    news: null,
+    player: "Player One",
+    pocket: true,
+    records: ["Player One: won 6 of 7 on it since 2025"],
+  };
+  current = board({
+    theirs: { title: "Their likely next pick", help: "", rows: [kled], clickable: false, empty: "" },
+    pockets: [{ player: "Player One", role: "Top", champion: "Kled", won: 6, games: 7 }],
+  });
+  open();
+  expect(await screen.findByText("Player One: won 6 of 7 on it since 2025")).toBeTruthy();
+  expect(screen.getByText("pocket pick")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Beta pocket picks" })).toBeTruthy();
+});
+
+test("the coach can change who plays a role", async () => {
+  const seat = (role: string, id: string | null) => ({ role, id });
+  current = board({
+    lineups: {
+      teams: { Alpha: [seat("Top", "1")], Beta: [seat("Top", null)] },
+      players: { Top: [{ id: "1", name: "One" }, { id: "2", name: "Two" }] },
+    },
+  });
+  open();
+  await userEvent.click(await screen.findByText("Players"));
+  await userEvent.selectOptions(screen.getByLabelText("Alpha Top"), "Two");
+  expect(sent).toEqual([
+    { path: "/series/s1/lineup", body: { at: "v1", team: "Alpha", role: "TOP", player: "2" } },
+  ]);
+  expect(screen.getByLabelText("Beta Top")).toHaveProperty("value", "");
 });

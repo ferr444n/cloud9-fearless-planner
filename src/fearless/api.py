@@ -32,6 +32,7 @@ class Role(StrEnum):
 
 app = FastAPI(title="Fearless Planner", version="0.1.0")
 _series: dict[str, Series] = {}
+_lineups: dict[str, dict[str, dict[str, str]]] = {}  # series -> team -> role -> player changed
 
 
 class NewSeries(BaseModel):
@@ -61,6 +62,12 @@ class Act(Change):
 
 class Result(Change):
     winner: str
+
+
+class Player(Change):
+    team: str
+    role: Role
+    player: str = Field(description="player ID, from the board's list for the role")
 
 
 def _view(series_id: str, s: Series) -> dict:
@@ -114,10 +121,16 @@ def _get(series_id: str) -> Series:
         raise HTTPException(404, "series not found") from None
 
 
-def _apply(series_id: str, fn, at: str | None = None) -> dict:
+def _fresh(series_id: str, at: str | None) -> Series:
+    """The series, unless the caller decided on a board that's out of date."""
     s = _get(series_id)
-    if at is not None and at != version(s):
+    if at is not None and at != version(s, _lineups.get(series_id)):
         raise HTTPException(409, "The draft had already moved on, so nothing was changed.")
+    return s
+
+
+def _apply(series_id: str, fn, at: str | None = None) -> dict:
+    s = _fresh(series_id, at)
     try:
         _series[series_id] = fn(s)
     except DraftError as e:
@@ -252,5 +265,20 @@ def predictions(series_id: str, team: str, limit: int = Query(10, ge=1, le=200))
     return asdict(result)
 
 
+@app.post("/series/{series_id}/lineup")
+def change_player(series_id: str, body: Player) -> dict:
+    """Say who plays a role in this series, when it isn't the team's last lineup."""
+    s = _fresh(series_id, body.at)
+    if body.team not in (s.team_a, s.team_b):
+        raise HTTPException(422, f"unknown team {body.team!r}")
+    if body.player not in _predictor().state.player.in_role(body.role.value):
+        raise HTTPException(422, "We have no games for that player in that role.")
+    team = _lineups.setdefault(series_id, {}).setdefault(body.team, {})
+    team[body.role.value] = body.player
+    return {"team": body.team, "changed": team}
+
+
 # The coach board. Lambdas, so the models load on first use and tests can replace them.
-mount_web(app, _series, scorer=lambda: get_scorer(), predictor=lambda: get_predictor())
+mount_web(
+    app, _series, scorer=lambda: get_scorer(), predictor=lambda: get_predictor(), lineups=_lineups
+)

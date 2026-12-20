@@ -116,6 +116,7 @@ export function BoardPage({ id, us, go }: { id: string; us: Us; go: (path: strin
         {board.win_chance && <WinChance board={board} />}
         <Turn key={board.version} board={board} act={act} busy={busy} error={error} />
         {board.status === "draft" && <Options board={board} act={act} busy={busy} />}
+        {board.lineups && <Players board={board} act={act} busy={busy} />}
         {board.win_chance && <Method />}
         <Past board={board} />
       </main>
@@ -289,15 +290,82 @@ function Options({ board, act, busy }: Acting) {
     <div className="options">
       <Champions board={board} choose={choose} busy={busy} />
       {board.ours && <Suggestions panel={board.ours} choose={choose} busy={busy} />}
-      {board.theirs && <Suggestions panel={board.theirs} choose={choose} busy={busy} />}
+      {board.theirs && (
+        <div className="stack">
+          <Suggestions panel={board.theirs} choose={choose} busy={busy} />
+          {board.pockets.length > 0 && <Pockets board={board} />}
+        </div>
+      )}
     </div>
+  );
+}
+
+/** Champions their players pick far more than other pros do. */
+function Pockets({ board }: { board: Board }) {
+  return (
+    <section className="panel">
+      <h2>{board.them} pocket picks</h2>
+      <p className="help">Champions these players pick far more than other pros, still open.</p>
+      <ul>
+        {board.pockets.map((p) => (
+          <li key={p.player + p.champion}>
+            <div className="row">
+              <Portrait name={p.champion} />
+              <span className="who">
+                <b>{p.champion}</b> {p.role}
+                <small>
+                  {p.player}: won {p.won} of {p.games}
+                </small>
+              </span>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** Who plays each role. Starts as each team's last lineup. */
+function Players({ board, act, busy }: Acting) {
+  const { teams, players } = board.lineups!;
+  return (
+    <details className="players">
+      <summary>Players</summary>
+      <p className="help">The last lineup of each team. Change a player if someone else starts.</p>
+      <div className="lineups">
+        {[board.us, board.them].map((team) => (
+          <fieldset key={team} disabled={busy}>
+            <legend>{team}</legend>
+            {teams[team]!.map(({ role, id }) => (
+              <label key={role}>
+                <span>{role}</span>
+                <select
+                  value={id ?? ""}
+                  aria-label={`${team} ${role}`}
+                  onChange={(e) =>
+                    act({ path: "lineup", team, role: role.toUpperCase(), player: e.target.value })
+                  }
+                >
+                  {id === null && <option value="">Unknown</option>}
+                  {players[role]!.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </fieldset>
+        ))}
+      </div>
+    </details>
   );
 }
 
 function Suggestions(props: { panel: Panel; choose: (name: string) => void; busy: boolean }) {
   const { panel, choose, busy } = props;
   // The best option starts open, so its reasons are visible without a click
-  const best = panel.rows.find((r) => r.why.length > 0)?.champion ?? null;
+  const best = panel.rows.find((r) => r.why.length + r.records.length > 0)?.champion ?? null;
   const [open, setOpen] = useState<string | null>(best);
   const names = panel.rows.map((r) => r.champion).join();
   const [shown, setShown] = useState(names);
@@ -312,13 +380,15 @@ function Suggestions(props: { panel: Panel; choose: (name: string) => void; busy
       {panel.rows.length === 0 && <p>{panel.empty}</p>}
       <ul>
         {panel.rows.map((r) => {
-          const details = r.why.length > 0 || r.news !== null;
+          const details = r.why.length + r.records.length > 0 || r.news !== null;
           const expanded = open === r.champion && details;
           const content = (
             <>
               <Portrait name={r.champion} />
               <span className="who">
                 <b>{r.champion}</b> {r.role}
+                {r.player && `, ${r.player}`}
+                {r.pocket && <em>pocket pick</em>}
                 {r.news && (
                   <em className={r.news.word}>
                     {r.news.word} in {r.news.patches.join(", ")}
@@ -362,6 +432,9 @@ function Suggestions(props: { panel: Panel; choose: (name: string) => void; busy
                       <b>{signed(f.points)}</b>
                     </li>
                   ))}
+                  {r.records.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
                   {r.news?.lines.map((line) => (
                     <li key={line} className="help">
                       {line}
@@ -400,8 +473,9 @@ function Method() {
       <div>
         <h3>Not counted</h3>
         <p>
-          Patch notes (they are shown, but add no points), lane matchups, how well champions work together, who plays them, and saving a champion for a
-          later game. That judgement is yours.
+          Lines without a number next to them: who plays the champion, how it goes with your other
+          picks or into their laner, and patch notes. They are records to read, not points. Saving a
+          champion for a later game isn't counted either. That judgement is yours.
         </p>
       </div>
     </details>

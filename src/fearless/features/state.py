@@ -4,27 +4,58 @@ Everything a model or the planner needs to know "as of" a moment in time:
 - champion strength: time-decayed games, wins and bans, with the win rate smoothed toward 50%
 - team rating: Elo
 - team pools: what each team picks and bans, and how it does with each champion
+- champion roles, and the groups in `fearless.features.groups`: patch, player, synergy, opponent
 
-Leakage rule: read features for a game *before* calling `update` with that game.
-`build.iter_with_state` enforces this order.
+Leakage rule: read features for a game *before* calling `update` with that game, and only update
+with games that had finished by then. `build.iter_with_state` enforces both.
 """
 
 from __future__ import annotations
 
 import math
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
+
+import numpy as np
+
+from fearless.features.groups.opponent import OpponentGroup
+from fearless.features.groups.patch import PatchGroup
+from fearless.features.groups.player import PlayerGroup
+from fearless.features.groups.synergy import SynergyGroup
+from fearless.features.groups.tables import SIZE, ChampionIndex
+from fearless.planner.roles import RoleModel
 
 
 @dataclass(frozen=True)
 class FeatureConfig:
     champion_half_life_days: float = 60.0  # meta shifts every patch (~2 weeks)
     team_half_life_days: float = 120.0  # rosters and pools change more slowly
+    player_half_life_days: float = 180.0
     patch_prior_games: float = 15.0  # rates on a new patch start from the long-run rates
     prior_games: float = 10.0  # win rates are pulled toward 50% as if from this many games
     elo_start: float = 1500.0
     elo_k: float = 32.0
+
+
+@dataclass(frozen=True)
+class DraftStep:
+    step: int
+    slot: str  # first | second
+    type: str  # pick | ban
+    team_id: str
+    champion: str | None
+
+
+@dataclass(frozen=True)
+class PlayerLine:
+    """One player in one game."""
+
+    player_id: str
+    name: str | None
+    champion: str | None
+    game_role: str | None  # guessed from this game's positions
+    gold_15: float | None = None
 
 
 @dataclass(frozen=True)
@@ -40,6 +71,10 @@ class GameRecord:
     winner: str | None
     picks: dict[str, tuple[str, ...]]  # team -> champions picked
     bans: dict[str, tuple[str, ...]]  # team -> champions banned (skipped bans left out)
+    ended_at: datetime | None = None  # None: treated as over when it started
+    players: dict[str, tuple[PlayerLine, ...]] = field(default_factory=dict)  # by team
+    actions: tuple[DraftStep, ...] = ()
+    patch_released: datetime | None = None
 
     def opponent(self, team: str) -> str:
         return self.red_team if team == self.blue_team else self.blue_team
@@ -98,6 +133,7 @@ class FeatureState:
         self.config = config or FeatureConfig()
         self.games_seen = 0
         self.last_update: datetime | None = None
+        self.since: int | None = None  # year of the first game
         self._elo: dict[str, float] = {}
         self._team_games: dict[str, int] = defaultdict(int)
         self._all_games = Decayed()
@@ -112,6 +148,13 @@ class FeatureState:
         self._patch_games: dict[str, int] = defaultdict(int)
         self._patch_picks: dict[tuple[str, str], int] = defaultdict(int)
         self._patch_bans: dict[tuple[str, str], int] = defaultdict(int)
+        self.roles = RoleModel({})
+        self.columns = ChampionIndex()
+        self.patch = PatchGroup(self.config.champion_half_life_days)
+        self.player = PlayerGroup(self.config.player_half_life_days)
+        self.synergy = SynergyGroup()
+        self.opponent = OpponentGroup(self.config.team_half_life_days)
+        self._history: list[tuple] = []  # to file games again when roles become clearer
 
     # --- team strength ------------------------------------------------------------
 
@@ -183,12 +226,50 @@ class FeatureState:
         names |= {c for t, c in self._team_champ_bans if t == team}
         return {c: self.team_champion(team, c, now) for c in names}
 
+    def lineup(self, game: GameRecord, team: str) -> dict[str, str]:
+        """role -> player for a game about to start. Who plays is known before the draft; their
+        roles come from earlier games. Nothing else about the game is used."""
+        players = tuple(x.player_id for x in game.players.get(team, ()))
+        return self.player.lineup(players) if players else self.player.lineups.get(team, {})
+
     # --- update (call only after reading features for this game) ------------------
 
+    def _update_groups(self, game: GameRecord, now: datetime) -> None:
+        if self.player.count_roles(game):
+            # We now know better who played where before: file those games again
+            self.roles, self.synergy = RoleModel({}), SynergyGroup()
+            self.player.forget_roles()
+            for past in self._history:
+                self._update_roles(*past)
+        blue = self.elo_win_probability(game.blue_team, game.red_team)
+        strength = {game.blue_team: blue, game.red_team: 1 - blue}
+        win_rate = np.full(SIZE, 0.5)
+        for lines in game.players.values():
+            for x in lines:
+                if x.champion:
+                    win_rate[self.columns[x.champion]] = self.champion(x.champion, now).win_rate
+        self.player.update(game, self.columns, now)
+        self.patch.update(game, self.columns, now)
+        self.opponent.update(game, self.columns, now)
+        self._history.append((game, strength, win_rate, now))
+        self._update_roles(*self._history[-1])
+
+    def _update_roles(self, game, strength, win_rate, now: datetime) -> None:
+        """Everything that depends on who played which role."""
+        roles = self.player.roles_in(game)
+        self.synergy.update(game, roles, strength, win_rate, self.columns, now)
+        self.player.update_roles(game, roles, self.columns, now)
+        for lines in roles.values():
+            for role, x in lines.items():
+                if x.champion:
+                    self.roles.add(x.champion, role)
+
     def update(self, game: GameRecord) -> None:
-        if self.last_update is not None and game.started_at < self.last_update:
-            raise ValueError("games must be applied in chronological order")
-        now, cfg = game.started_at, self.config
+        now, cfg = game.ended_at or game.started_at, self.config
+        if self.last_update is not None and now < self.last_update:
+            raise ValueError("games must be applied in the order they finished")
+        self.since = self.since or game.started_at.year
+        self._update_groups(game, now)  # first: they compare with what was expected before
         chl, thl = cfg.champion_half_life_days, cfg.team_half_life_days
 
         self._all_games.add(1.0, now, chl)
