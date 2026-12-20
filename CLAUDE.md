@@ -14,6 +14,7 @@ Read first: [DEVLOG.md](DEVLOG.md) (history and decisions), [TODO.md](TODO.md) (
 - `docker compose up --build`: full stack
 - Web app, in `web/`: `npm ci`, `npm run build` (served at /), `npm run dev`, `npm test`
 - `uv run fearless-assets`: champion images (`--event-logos` for private use)
+- `uv run --group ml fearless-compare`: does each feature group help? Old against new (about 13 min)
 - `uv run --group ml fearless-validate`: exam on the latest 15 series, hidden from training
 - `uv run fearless-patches`: download and read new patch notes
 - `uv run --group ml fearless-check-draft`: test the draft win chance on past games (15 s)
@@ -50,6 +51,10 @@ Read first: [DEVLOG.md](DEVLOG.md) (history and decisions), [TODO.md](TODO.md) (
   without permission. Keep Riot's legal notice in the app's footer.
 - After a session that changes things, add an entry at the top of DEVLOG.md and tick items in TODO.md.
 - Keep `draft.py` immutable: every transition returns a new `Series`. The planner depends on it.
+- Features only use games that had finished before the game started. `tests/test_point_in_time.py`
+  must pass after any feature change. Follow players by ID.
+- New feature groups go in `features/groups/`, and into `models/served.py` only if `fearless-compare`
+  shows a gain that isn't luck. Always show sample sizes on the board.
 - Evaluate models with time-based splits only. Choose between versions on games before Aug 15, 2026;
   `fearless-validate` is the exam, not a tuning tool. Results go in docs/VALIDATION.md, bad ones too.
 - After changing `FEATURES` in `candidates.py`, rerun `fearless-train-picks`: old weights don't load.

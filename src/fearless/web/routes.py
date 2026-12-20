@@ -38,6 +38,7 @@ def mount_web(
     store: dict[str, Series],
     scorer: Callable[[], DraftScorer],
     predictor: Callable[[], PickPredictor],
+    lineups: dict[str, dict[str, dict[str, str]]],
 ) -> None:
     router = APIRouter()
 
@@ -88,7 +89,9 @@ def mount_web(
             raise HTTPException(404, "series not found")
         s = store[series_id]
         team = s.team_a if us == "a" else s.team_b
-        view = board(s, team, optional(scorer), optional(predictor), patch_changes())
+        view = board(
+            s, team, optional(scorer), optional(predictor), patch_changes(), lineups.get(series_id)
+        )
         return view | {"check": draft_check()}
 
     @router.get("/series/{series_id}/version")
@@ -96,7 +99,7 @@ def mount_web(
         """Cheap to ask often: open boards use it to notice changes made on another screen."""
         if series_id not in store:
             raise HTTPException(404, "series not found")
-        return {"version": version(store[series_id])}
+        return {"version": version(store[series_id], lineups.get(series_id))}
 
     @router.get("/images")
     def image_list() -> dict:

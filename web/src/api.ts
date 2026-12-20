@@ -22,6 +22,9 @@ export interface Row {
   note: string;
   why: { text: string; points: number }[];
   news: { word: string; patches: string[]; lines: string[] } | null;
+  player: string | null;
+  pocket: boolean;
+  records: string[]; // past games, without points
 }
 
 export interface Panel {
@@ -30,6 +33,19 @@ export interface Panel {
   rows: Row[];
   clickable: boolean;
   empty: string;
+}
+
+export interface Pocket {
+  player: string;
+  role: string;
+  champion: string;
+  won: number;
+  games: number;
+}
+
+export interface Lineups {
+  teams: Record<string, { role: string; id: string | null }[]>;
+  players: Record<string, { id: string; name: string }[]>; // by role
 }
 
 export interface Champion {
@@ -58,6 +74,8 @@ export interface Board {
   check: { games: number; proven: boolean } | null;
   ours: Panel | null;
   theirs: Panel | null;
+  pockets: Pocket[];
+  lineups: Lineups | null;
   champions: Champion[];
 }
 
@@ -117,6 +135,7 @@ export type Action =
   | { path: "games"; blue_team: string; first_pick_team: string }
   | { path: "actions"; champion: string | null }
   | { path: "result"; winner: string }
+  | { path: "lineup"; team: string; role: string; player: string }
   | { path: "undo" };
 
 export const api = {

@@ -34,6 +34,7 @@ _LINK = re.compile(r"/en-us/news/game-updates/[a-z-]*patch-(?:20)?(\d\d)-(?:s1-)
 _SECTION = re.compile(r"<h2[^>]*>(.*?)</h2>", re.S)
 _CHAMPION = re.compile(r'<h3[^>]*class="change-title"[^>]*>(.*?)</h3>', re.S)
 _ABILITY_OR_CHANGE = re.compile(r"<h4[^>]*>(?P<ability>.*?)</h4>|<li>(?P<change>.*?)</li>", re.S)
+_PUBLISHED = re.compile(r'"datePublished":"([^"]+)"')
 _NUMBER = re.compile(r"\d+(?:\.\d+)?|\.\d+")
 # For these, a smaller number is better for the champion
 _LOWER_IS_BETTER = re.compile(
@@ -146,6 +147,16 @@ def news_since(changes: dict[str, dict[str, list[Change]]], patch: str | None) -
                 for p, x in lines
             ],
         )
+    return out
+
+
+def release_dates(pages: Path) -> dict[str, str]:
+    """patch -> when its notes were published (patches go live about a day later)."""
+    out = {}
+    for path in pages.glob("*.html"):
+        found = _PUBLISHED.search(path.read_text())
+        if found:
+            out[path.stem] = found.group(1)
     return out
 
 

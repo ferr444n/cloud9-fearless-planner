@@ -102,9 +102,10 @@ Images are downloaded to `data/assets/`, which is never committed and never in t
 ### Does it work?
 
 `uv run --group ml fearless-validate` hides the latest 15 series and replays them. The champion really
-picked was in our top 5 43.6% of the time (most popular champions: 22.1%), and for bans 50.3% (28.6%).
-Without fresh data, ban predictions stop being useful. All results, good and bad:
-[docs/VALIDATION.md](docs/VALIDATION.md).
+picked was in our top 5 54.7% of the time (most popular champions: 22.1%), and for bans 58.4% (28.6%).
+Without fresh data, bans drop to 38.2%. The draft doesn't help predict the winner. All results, good
+and bad: [docs/VALIDATION.md](docs/VALIDATION.md). What the models look at:
+[docs/FEATURES.md](docs/FEATURES.md).
 
 `uv run fearless-patches` reads Riot's patch notes. The board marks champions that changed since the
 patch our data stops at.
@@ -120,7 +121,9 @@ games with only what was known before each one (1,154 games):
 | The same, plus the draft | 0.6268 | 65.5% |
 
 The gain is 0.0005 (95% range: −0.0031 to +0.0037), so it could be zero. The board says so next to the
-number. Not counted: lane matchups, champion synergy, who plays the champion, saving it for later.
+number. Shown as
+past records, without points: who plays the champion, pairs and lane matchups. Not counted: saving
+it for later.
 
 ## Quick start
 
@@ -259,6 +262,8 @@ Project docs:
 - [TODO.md](TODO.md): plan and progress
 - [DEVLOG.md](DEVLOG.md): history and decisions
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): design
+- [docs/FEATURES.md](docs/FEATURES.md): what the models look at
+- [docs/VALIDATION.md](docs/VALIDATION.md): does it work
 
 ## Built with JetBrains tools
 
@@ -286,7 +291,7 @@ git sparse-checkout set lol meta
 
 The code looks for it at `../stl-hackathon-2026-grid-starter`; set `STL_DATA_DIR` to use another path.
 
-Build the local warehouse (about 15 seconds; written to `data/warehouse.duckdb`, which git ignores):
+Build the local warehouse (about a minute; written to `data/warehouse.duckdb`, which git ignores):
 
 ```bash
 uv run fearless-ingest
@@ -294,7 +299,7 @@ uv run fearless-ingest
 
 It reads every series feed, rebuilds each game's 20-step draft (applying undo events and filling in
 skipped bans), replays each series through the Fearless engine, and stores series, games, draft
-actions, teams and champions. Each game gets a status: `ok`, `unverified`, `no_draft`, `malformed`
+actions, teams, champions and player stats. Each game gets a status: `ok`, `unverified`, `no_draft`, `malformed`
 or `rule_violation`. On the full dataset: 1,732 games `ok`, 8 excluded.
 
 Then build the features (about 7 seconds):

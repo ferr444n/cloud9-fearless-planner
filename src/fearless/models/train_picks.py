@@ -15,15 +15,15 @@ from pathlib import Path
 import duckdb
 
 from fearless.ingest import config
+from fearless.models import cache
 from fearless.models.picks import (
     KINDS,
     MODELS,
-    ConditionalLogit,
-    build_decisions,
     champion_names,
     export,
     walk_forward,
 )
+from fearless.models.served import old_model, served_model
 from fearless.models.tracking import start_mlflow
 
 SERVED = "conditional_logit"
@@ -45,11 +45,13 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     start = time.perf_counter()
     with duckdb.connect(str(args.warehouse), read_only=True) as con:
-        decisions = build_decisions(con)
+        decisions = cache.decisions(con, args.warehouse.parent / "cache")
         champions = champion_names(con)
     data_dir = args.warehouse.parent
     mlflow = None if args.no_mlflow else start_mlflow("pick-model", data_dir)
     models = {n: f for n, f in MODELS.items() if not (args.skip_boosted and n == "boosted")}
+    models["old_features"] = lambda train, test: old_model().fit(train).predict(test)
+    models[SERVED] = lambda train, test: served_model(train.kind).fit(train).predict(test)
 
     results, final = {}, {}
     for kind in KINDS:
@@ -72,7 +74,7 @@ def main(argv: list[str] | None = None) -> int:
                 with mlflow.start_run(run_name=f"{kind}-{name}"):
                     mlflow.log_params({"model": name, "kind": kind})
                     mlflow.log_metrics(m.as_dict("wf_"))
-        final[kind] = ConditionalLogit().fit(d)
+        final[kind] = served_model(kind).fit(d)
         print(f"  {SERVED} weights per standard deviation:")
         weights = final[kind].standardized_weights()
         for feature, w in sorted(weights.items(), key=lambda kv: -abs(kv[1])):

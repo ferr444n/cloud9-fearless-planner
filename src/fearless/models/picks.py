@@ -5,7 +5,7 @@ over the candidates of one decision gives probabilities (a conditional logit, th
 for choices). Evaluated walk-forward by month, like the win model.
 
 Decisions come from one chronological pass over all games: features are as of just before each
-game (`iter_with_state`), and role shares are counted only from earlier games.
+game (`iter_with_state`), from games that had finished by then.
 """
 
 from __future__ import annotations
@@ -17,12 +17,10 @@ from datetime import datetime
 import duckdb
 import numpy as np
 import pandas as pd
-from scipy.optimize import minimize
 
 from fearless.features.build import iter_with_state, load_games
 from fearless.features.candidates import FEATURES, RATE_FLOOR, DraftView, GameBlocks
 from fearless.features.state import FeatureConfig
-from fearless.planner.roles import RoleModel
 
 KINDS = ("pick", "ban")
 EPS = 1e-12
@@ -53,19 +51,20 @@ class Decisions:
             self.meta.iloc[decisions].reset_index(drop=True),
         )
 
+    def between(self, a: int, b: int) -> Decisions:
+        """Decisions a to b - 1, without copying their rows."""
+        rows = slice(self.starts[a], self.starts[b])
+        return Decisions(
+            self.kind,
+            self.x[rows],
+            self.chosen[rows],
+            self.starts[a : b + 1] - self.starts[a],
+            self.meta.iloc[a:b].reset_index(drop=True),
+        )
+
     @property
     def sizes(self) -> np.ndarray:
         return np.diff(self.starts)
-
-
-def load_roles(con: duckdb.DuckDBPyConnection) -> dict[str, list[tuple[str, str]]]:
-    """game_id -> [(champion, role)] for players with a known role."""
-    out: dict[str, list[tuple[str, str]]] = defaultdict(list)
-    for gid, champ, role in con.execute(
-        "select game_id, champion, role from player_games where role is not null and champion <> ''"
-    ).fetchall():
-        out[gid].append((champ, role))
-    return out
 
 
 def champion_names(con: duckdb.DuckDBPyConnection) -> list[str]:
@@ -87,9 +86,8 @@ def build_decisions(
 ) -> dict[str, Decisions]:
     """`freeze_at`: from then on, predict with what was known at that moment (no data refresh)."""
     games, steps = load_games(con)
-    roles_by_game = load_roles(con)
     names = champion_names(con)
-    roles = RoleModel({})  # filled game by game: only earlier games count
+    series_bans: dict[tuple[str, str], tuple[str, ...]] = defaultdict(tuple)
     locked: dict[str, set[str]] = defaultdict(set)  # series -> champions picked in earlier games
 
     xs = {k: [] for k in KINDS}
@@ -100,7 +98,9 @@ def build_decisions(
         now, patch = game.started_at, game.patch
         if frozen:  # as the live app does between refreshes
             now, patch = state.last_update, state.last_patch
-        blocks = GameBlocks(names, state, roles, now, patch)
+        lineups = {t: state.lineup(game, t) for t in (game.blue_team, game.red_team)}
+        released = game.patch_released if patch == game.patch else None
+        blocks = GameBlocks(names, state, now, patch, lineups, released)
         used: set[str] = set()
         picks: dict[str, list[str]] = {game.blue_team: [], game.red_team: []}
         series_locked = frozenset(locked[game.series_id])
@@ -116,27 +116,39 @@ def build_decisions(
                 team_picks=tuple(picks[s.team_id]),
                 opp_picks=tuple(picks[opp]),
                 unavailable=series_locked | used,
+                slot=s.slot,
+                team_series_bans=series_bans[game.series_id, s.team_id],
+                opp_series_bans=series_bans[game.series_id, opp],
             )
             x, idx = blocks.candidates(view)
             hit = np.array([names[i] == s.champion for i in idx])
             if hit.sum() == 1:  # the champion was legal (always, in validated games)
-                xs[s.type].append(x)
+                xs[s.type].append(x.astype(np.float32))
                 chosen[s.type].append(hit)
                 meta[s.type].append(
-                    (game.game_id, game.started_at, s.team_id, s.step, s.champion, len(idx))
+                    (game.game_id, game.series_id, game.started_at, s.team_id, s.step, s.champion,
+                     len(idx))
                 )  # fmt: skip
             used.add(s.champion)
             if s.type == "pick":
                 picks[s.team_id].append(s.champion)
         locked[game.series_id] |= set(picks[game.blue_team]) | set(picks[game.red_team])
-        for champ, role in () if frozen else roles_by_game.get(game.game_id, ()):
-            roles.add(champ, role)
+        for team, banned in game.bans.items():
+            series_bans[game.series_id, team] += banned
 
     out = {}
     for k in KINDS:
         m = pd.DataFrame(
             meta[k],
-            columns=["game_id", "started_at", "team_id", "step", "champion", "candidates"],
+            columns=[
+                "game_id",
+                "series_id",
+                "started_at",
+                "team_id",
+                "step",
+                "champion",
+                "candidates",
+            ],
         )
         m["month"] = pd.to_datetime(m["started_at"], utc=True).dt.strftime("%Y-%m")
         sizes = m["candidates"].to_numpy()
@@ -184,49 +196,77 @@ def popularity(train: Decisions, test: Decisions) -> np.ndarray:
 class ConditionalLogit:
     """Linear score per candidate, softmax within each decision, L2 penalty `alpha`.
 
-    Fit by L-BFGS on standardized features. There is no intercept: a constant shifts every
-    candidate equally and cancels in the softmax.
+    Fit by Newton's method on standardized features: the problem is convex, so it lands on the one
+    best solution in a few steps. There is no intercept: a constant shifts every candidate equally
+    and cancels in the softmax.
     """
 
     alpha: float = 1.0
+    columns: list[int] | None = None  # positions in FEATURES to use; None = all
     mean_: np.ndarray | None = None
     scale_: np.ndarray | None = None
     coef_: np.ndarray | None = None
 
-    def fit(self, d: Decisions) -> ConditionalLogit:
-        self.mean_ = d.x.mean(axis=0)
-        self.scale_ = d.x.std(axis=0)
-        self.scale_[self.scale_ == 0] = 1.0
-        z = (d.x - self.mean_) / self.scale_
-        starts, sizes = d.starts, d.sizes
-        x_chosen = z[d.chosen].sum(axis=0)
+    @property
+    def features(self) -> list[str]:
+        return FEATURES if self.columns is None else [FEATURES[i] for i in self.columns]
 
-        def loss_grad(w: np.ndarray) -> tuple[float, np.ndarray]:
-            s = z @ w
-            m = np.maximum.reduceat(s, starts[:-1])
-            e = np.exp(s - np.repeat(m, sizes))
-            total = np.add.reduceat(e, starts[:-1])
-            p = e / np.repeat(total, sizes)
-            loss = -(s[d.chosen].sum() - (m + np.log(total)).sum()) + 0.5 * self.alpha * w @ w
-            grad = -(x_chosen - z.T @ p) + self.alpha * w
-            return loss, grad
+    def _take(self, x: np.ndarray) -> np.ndarray:
+        return x if self.columns is None else x[:, self.columns]
 
-        res = minimize(loss_grad, np.zeros(z.shape[1]), jac=True, method="L-BFGS-B")
-        self.coef_ = res.x
+    def fit(self, d: Decisions, start: np.ndarray | None = None) -> ConditionalLogit:
+        """`start`: weights to begin from, such as last month's. Only changes the speed."""
+        x = self._take(d.x)
+        self.mean_ = x.mean(axis=0, dtype=np.float64)
+        self.scale_ = x.std(axis=0, dtype=np.float64)
+        self.scale_[self.scale_ < 1e-9] = 1.0
+        z = ((x - self.mean_) / self.scale_).astype(x.dtype)
+        w = np.zeros(z.shape[1]) if start is None else start.copy()
+        loss = self._loss(z, d, w)
+        for _ in range(50):
+            grad, curve = self._slopes(z, d, w)
+            step = np.linalg.solve(curve, -grad)
+            size = 1.0
+            while (new := self._loss(z, d, w + size * step)) > loss + 1e-6 and size > 1e-4:
+                size /= 2
+            w, loss = w + size * step, new
+            if np.abs(size * step).max() < 1e-4:
+                break
+        self.coef_ = w
         return self
 
+    def _loss(self, z: np.ndarray, d: Decisions, w: np.ndarray) -> float:
+        s = (z @ w.astype(z.dtype)).astype(np.float64)
+        m = np.maximum.reduceat(s, d.starts[:-1])
+        total = np.add.reduceat(np.exp(s - np.repeat(m, d.sizes)), d.starts[:-1])
+        return float((m + np.log(total)).sum() - s[d.chosen].sum() + 0.5 * self.alpha * w @ w)
+
+    def _slopes(self, z: np.ndarray, d: Decisions, w: np.ndarray, block: int = 2000):
+        """Gradient and second derivatives of the loss, some decisions at a time to save memory."""
+        grad, curve = self.alpha * w, self.alpha * np.eye(len(w))
+        p = group_softmax((z @ w.astype(z.dtype)).astype(np.float64), d.starts)
+        for i in range(0, len(d.starts) - 1, block):
+            starts = d.starts[i : i + block + 1]
+            rows = slice(starts[0], starts[-1])
+            zi, pi = z[rows].astype(np.float64), p[rows]
+            weighted = zi * pi[:, None]
+            mean = np.add.reduceat(weighted, starts[:-1] - starts[0], axis=0)
+            grad = grad + mean.sum(axis=0) - zi[d.chosen[rows]].sum(axis=0)
+            curve = curve + zi.T @ weighted - mean.T @ mean
+        return grad, curve
+
     def scores(self, x: np.ndarray) -> np.ndarray:
-        return ((x - self.mean_) / self.scale_) @ self.coef_
+        return ((self._take(x) - self.mean_) / self.scale_) @ self.coef_
 
     def predict(self, d: Decisions) -> np.ndarray:
         return group_softmax(self.scores(d.x), d.starts)
 
     def standardized_weights(self) -> dict[str, float]:
-        return {f: float(w) for f, w in zip(FEATURES, self.coef_, strict=True)}
+        return {f: float(w) for f, w in zip(self.features, self.coef_, strict=True)}
 
     def raw_weights(self) -> dict[str, float]:
         """Weights in raw feature units: score = sum(w * x) (+ a constant that cancels)."""
-        return {f: float(w) for f, w in zip(FEATURES, self.coef_ / self.scale_, strict=True)}
+        return {f: float(w) for f, w in zip(self.features, self.coef_ / self.scale_, strict=True)}
 
 
 def conditional_logit(train: Decisions, test: Decisions) -> np.ndarray:
@@ -356,6 +396,7 @@ def export(
         "champions": champions,
         "kinds": {
             kind: {
+                "features": m.features,
                 "weights": m.raw_weights(),
                 "walk_forward": {name: r.as_dict() for name, r in results[kind].items()},
             }

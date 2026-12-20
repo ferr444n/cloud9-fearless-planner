@@ -3,6 +3,23 @@
 Newest first. Each entry: what was done, what was decided and why, and what's next.
 A new session should read this, then [TODO.md](TODO.md).
 
+## 2026-12-20 (players, pairs and habits): branch `feat/player-features`, from `main`
+
+- User's request: features for patch, player, champion pairs and opponent habits, computed only from the
+  past, each group tested on its own. Audit and plan first, then approved.
+- Ingestion: player stats (KDA, CS, damage, gold at 15 minutes), game end times, patch dates. Teams
+  listed with six players are fixed.
+- Picks in the top 5: 49.3% → 60.1%, bans 54.2% → 61.5% (games before mid-August). On the 15 hidden
+  series: 43.6% → 54.7% and 50.1% → 58.4%. All four groups help, so all are used.
+- The win chance didn't improve with any group, so it stays as it was. Player, pair and lane records
+  are shown without points.
+- Closed two small leaks: games still being played, and roles taken from later games.
+- Bug found by comparing with the old baseline: early lane swaps were filed under the wrong role for
+  good (K'Sante as a bot laner). Earlier games are now filed again when the real role shows.
+- The solver is now Newton's method: same best solution, far fewer passes.
+- Board: player names, pocket picks, past records, and a way to change who plays.
+- After pulling: run `fearless-ingest`, `fearless-features`, `fearless-train-win`, `fearless-train-picks`.
+
 ## 2026-12-19 (validation and patches): branch `feat/patch-aware`, from `feat/draft-odds`
 
 - User's questions: how do we know it works, and what happens on a new patch?

@@ -18,7 +18,9 @@ from pathlib import Path
 from fearless.ingest import config
 from fearless.ingest.drafts import GameMeta, SeriesDrafts, build_series
 from fearless.ingest.feed import FeedDrafts, read_feed_drafts
-from fearless.ingest.roles import PlayerGame, assign_roles, read_feed_players
+from fearless.ingest.roles import PlayerGame, assign_roles, read_feed_players, starting_five
+from fearless.ingest.stats import FeedStats, read_feed_stats
+from fearless.patches import release_dates
 
 
 def _read_csv(path: Path) -> list[dict[str, str]]:
@@ -65,6 +67,10 @@ def _scan_players(path: str) -> list[PlayerGame]:
     return read_feed_players(Path(path))
 
 
+def _scan_stats(path: str) -> FeedStats:
+    return read_feed_stats(Path(path))
+
+
 def run(data_dir: Path, out: Path, workers: int) -> tuple[list[SeriesDrafts], Counter]:
     series_index = _read_csv(data_dir / "lol" / "series.csv")
     games = load_games(data_dir)
@@ -74,9 +80,10 @@ def run(data_dir: Path, out: Path, workers: int) -> tuple[list[SeriesDrafts], Co
         observed = [
             p for ps in pool.map(_scan_players, [j[0] for j in jobs], chunksize=4) for p in ps
         ]
-    players = assign_roles(observed)
+        stats = list(pool.map(_scan_stats, [j[0] for j in jobs], chunksize=4))
 
     drafts = [build_series(f, games.get(f.series_id, [])) for f in feeds]
+    players = assign_roles(starting_five(observed, drafts))
     teams = [
         (r["team_id"], r["name"])
         for r in _read_csv(data_dir / "meta" / "teams.csv")
@@ -90,13 +97,18 @@ def run(data_dir: Path, out: Path, workers: int) -> tuple[list[SeriesDrafts], Co
 
     from fearless.ingest import warehouse  # imported here so `--help` stays fast
 
-    warehouse.write(out, series_index, drafts, teams, champions, players)
+    dates = release_dates(config.patches_path().parent / "pages")
+    warehouse.write(out, series_index, drafts, teams, champions, players, stats, dates)
 
     report: Counter = Counter()
     report["series"] = len(drafts)
     report["reversal_events"] = sum(f.reversals for f in feeds)
     for p in players:
         report[f"player_roles_{p.source}"] += 1
+    report["player_stats"] = sum(len(s.players) for s in stats)
+    report["player_stats_gold_15"] = sum(p.gold_15 is not None for s in stats for p in s.players)
+    report["player_stats_cs_15"] = sum(p.cs_15 is not None for s in stats for p in s.players)
+    report["patch_dates"] = len(dates)
     for d in drafts:
         report[f"best_of_{d.best_of}"] += 1
         for g in d.games:

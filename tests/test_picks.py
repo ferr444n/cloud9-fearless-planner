@@ -110,7 +110,8 @@ def test_training_exports_weights_that_beat_popularity(model_path):
     model = json.loads(model_path.read_text())
     assert set(model["kinds"]) == {"pick", "ban"}
     for kind in model["kinds"].values():
-        assert list(kind["weights"]) == FEATURES
+        assert list(kind["weights"]) == kind["features"]
+        assert set(kind["features"]) <= set(FEATURES)
         results = kind["walk_forward"]
         assert results["conditional_logit"]["log_loss"] < results["popularity"]["log_loss"]
 
@@ -126,6 +127,9 @@ def test_live_features_equal_training_features(decisions, model_path, tmp_path):
                 "select champion_name from draft_actions where game_id = 'g999a' and type = 'pick'"
             ).fetchall()
         }
+    bans = decisions["ban"].meta
+    first = bans.loc[(bans["game_id"] == "g999b") & (bans["step"] == 1), "team_id"].iloc[0]
+    bans = bans[bans["game_id"] == "g999a"]
     for kind, d in decisions.items():
         last = d.meta[d.meta["game_id"] == "g999b"]
         history = pd.concat([x.meta.assign(kind=k) for k, x in decisions.items()])
@@ -143,6 +147,9 @@ def test_live_features_equal_training_features(decisions, model_path, tmp_path):
                 team_picks=tuple(past_picks[mine]["champion"]),
                 opp_picks=tuple(past_picks[~mine]["champion"]),
                 unavailable=frozenset(locked | set(past["champion"])),
+                slot="first" if row["team_id"] == first else "second",
+                team_series_bans=tuple(bans[bans["team_id"] == row["team_id"]]["champion"]),
+                opp_series_bans=tuple(bans[bans["team_id"] == opponent]["champion"]),
             )
             live, _ = predictor.blocks.candidates(view)
             assert np.allclose(live, rows_of(d, "g999b", row["step"]))

@@ -11,9 +11,10 @@ from zlib import crc32
 from fearless.assets import image_key
 from fearless.draft import DRAFT_ORDER, Game, Series
 from fearless.patches import Change, News, news_since, order
+from fearless.planner.evidence import Evidence, evidence, pockets
 from fearless.planner.explain import Fact, facts
 from fearless.planner.odds import DraftOdds, series_odds
-from fearless.planner.predict import PickPredictor, next_step_for
+from fearless.planner.predict import Lineups, PickPredictor, is_test_account, next_step_for
 from fearless.planner.roles import MIN_ROLE_SHARE, ROLES
 from fearless.planner.scorer import DraftScorer
 
@@ -56,6 +57,9 @@ class Row:
     note: str = ""
     why: list[Fact] = field(default_factory=list)  # the records behind the points
     news: News | None = None  # changes since the patch our statistics stop at
+    player: str | None = None  # who would play it
+    pocket: bool = False  # this player picks it far more than other pros
+    records: list[str] = field(default_factory=list)  # past games, without points
 
 
 @dataclass(frozen=True)
@@ -67,16 +71,17 @@ class Panel:
     empty: str = ""
 
 
-def version(s: Series) -> str:
+def version(s: Series, lineups: dict[str, dict[str, str]] | None = None) -> str:
     """Changes with every action. Sent back by the app, to catch stale screens and double clicks."""
+    players = f"-{crc32(repr(sorted(lineups.items())).encode()):08x}" if lineups else ""
     if not s.games:
-        return "0"
+        return f"0{players}"
     last = s.games[-1]
     content = [(g.blue_team, g.first_pick_team, g.winner, [a.champion for a in g.actions])
                for g in s.games]  # fmt: skip
     # The checksum tells an undone and replaced pick from the original
     check = crc32(repr(content).encode())
-    return f"{len(s.games)}.{len(last.actions)}.{int(last.winner is not None)}.{check:08x}"
+    return f"{len(s.games)}.{len(last.actions)}.{int(last.winner is not None)}.{check:08x}{players}"
 
 
 def _other(s: Series, team: str) -> str:
@@ -122,12 +127,33 @@ def _note(reasons: dict[str, float], moves: dict[str, str]) -> str:
     return ", ".join(parts)
 
 
+def _about(
+    s: Series, team: str, predictor: PickPredictor | None, lineups: Lineups, champion: str,
+    role: str | None, kind: str = "pick",
+) -> Evidence:  # fmt: skip
+    """Past records for `team` picking (or, with kind "ban", banning) a champion."""
+    if predictor is None:
+        return Evidence()
+    them, game, ids = _other(s, team), s.current_game, predictor.team_ids
+    return evidence(
+        predictor.blocks_for(lineups), champion, role,
+        (ids.get(team, team), team), (ids.get(them, them), them),
+        game.picks(team), game.picks(them),
+        banned_by="opponent" if kind == "pick" else "team",
+    )  # fmt: skip
+
+
+def _told(row: Row, e: Evidence) -> Row:
+    return replace(row, player=e.player, pocket=e.pocket, records=e.lines)
+
+
 def our_panel(
     s: Series,
     us: str,
     scorer: DraftScorer | None,
     predictor: PickPredictor | None,
     odds: DraftOdds | None = None,
+    lineups: Lineups | None = None,
 ) -> Panel | None:
     """Our next action: best picks, or the opponent's likely picks when we are banning."""
     game = s.current_game
@@ -136,7 +162,7 @@ def our_panel(
         return None
     step, kind = upcoming
     on_clock = step == len(game.actions) + 1
-    them = _other(s, us)
+    them, lineups = _other(s, us), lineups or {}
     if scorer is None:
         return Panel("Suggestions", "", empty="Suggestions need the draft scorer. Train it first.")
     names = frozenset(scorer.snapshot.champions)
@@ -153,8 +179,11 @@ def our_panel(
 
     if kind == "pick":
         rows = [
-            Row(o.champion, ROLE_NAMES.get(o.role), points=o.win_points,
-                note=_note(o.reasons, o.moves), why=why(us, o))
+            _told(
+                Row(o.champion, ROLE_NAMES.get(o.role), points=o.win_points,
+                    note=_note(o.reasons, o.moves), why=why(us, o)),
+                _about(s, us, predictor, lineups, o.champion, o.role),
+            )
             for o in ranked(us, OPTIONS_SHOWN)
         ]  # fmt: skip
         return Panel(
@@ -167,7 +196,7 @@ def our_panel(
     if predictor is None:
         return Panel("Worth banning", "", empty="Ban ideas need the pick model. Train it first.")
     # A ban is worth the chance they pick the champion times what it gives them.
-    likely = predictor.predict(s, them, limit=LIKELY_PICKS, kind="pick")
+    likely = predictor.predict(s, them, limit=LIKELY_PICKS, kind="pick", lineups=lineups)
     value = {o.champion: o for o in ranked(them, 1000)}
     threats = [
         (p.probability * value[p.champion].win_points, p)
@@ -175,12 +204,15 @@ def our_panel(
         if p.champion in value and value[p.champion].win_points >= 0.1
     ]
     rows = [
-        Row(
-            p.champion,
-            ROLE_NAMES.get(p.role),
-            chance=round(p.probability * 100),
-            points=value[p.champion].win_points,
-            why=why(them, value[p.champion]),
+        _told(
+            Row(
+                p.champion,
+                ROLE_NAMES.get(p.role),
+                chance=round(p.probability * 100),
+                points=value[p.champion].win_points,
+                why=why(them, value[p.champion]),
+            ),
+            _about(s, them, predictor, lineups, p.champion, p.role),
         )
         for _, p in sorted(threats, key=lambda t: -t[0])[:OPTIONS_SHOWN]
     ]
@@ -193,7 +225,9 @@ def our_panel(
     )
 
 
-def their_panel(s: Series, us: str, predictor: PickPredictor | None) -> Panel | None:
+def their_panel(
+    s: Series, us: str, predictor: PickPredictor | None, lineups: Lineups | None = None
+) -> Panel | None:
     them = _other(s, us)
     if next_step_for(s.current_game, them) is None:
         return None
@@ -201,7 +235,7 @@ def their_panel(s: Series, us: str, predictor: PickPredictor | None) -> Panel | 
         return Panel(
             "Their next move", "", empty="Predictions need the pick model. Train it first."
         )
-    result = predictor.predict(s, them, limit=OPTIONS_SHOWN)
+    result = predictor.predict(s, them, limit=OPTIONS_SHOWN, lineups=lineups)
     help_text = "How likely each one is, from their past drafts and open roles."
     if not result.known_team:
         help_text = "No past games for this team, so this only uses the current meta."
@@ -209,7 +243,10 @@ def their_panel(s: Series, us: str, predictor: PickPredictor | None) -> Panel | 
         f"Their likely next {result.kind}",
         help_text,
         [
-            Row(p.champion, ROLE_NAMES.get(p.role), chance=round(p.probability * 100))
+            _told(
+                Row(p.champion, ROLE_NAMES.get(p.role), chance=round(p.probability * 100)),
+                _about(s, them, predictor, lineups or {}, p.champion, p.role, result.kind),
+            )
             for p in result.options
         ],
         result.on_the_clock,
@@ -223,18 +260,47 @@ def _status(s: Series) -> str:
     return "result" if game.draft_complete else "draft"
 
 
+def _lineups(predictor: PickPredictor, lineups: Lineups, us: str, them: str) -> dict:
+    """Who plays each role in both teams, and who else could."""
+    known = predictor.state.player
+    playing = {t: predictor.blocks_for(lineups).lineup(predictor.team_ids.get(t, t))
+               for t in (us, them)}  # fmt: skip
+    return {
+        "teams": {
+            t: [{"role": ROLE_NAMES[r], "id": by_role.get(r)} for r in ROLES]
+            for t, by_role in playing.items()
+        },
+        "players": {
+            ROLE_NAMES[r]: [
+                {"id": p, "name": name}
+                for name, p in sorted(
+                    (
+                        (known.names[p], p)
+                        for p in known.in_role(r)
+                        if not is_test_account(known.names[p])
+                    ),
+                    key=lambda x: x[0].lower(),
+                )
+            ]
+            for r in ROLES
+        },
+    }
+
+
 def board(
     s: Series,
     us: str,
     scorer: DraftScorer | None,
     predictor: PickPredictor | None,
     changes: dict[str, dict[str, list[Change]]] | None = None,
+    players: dict[str, dict[str, str]] | None = None,
 ) -> dict:
-    """Everything the board shows, as JSON-able data."""
+    """Everything the board shows, as JSON-able data. `players`: the coach's lineup changes, by team
+    name and role."""
     them = _other(s, us)
     game = s.current_game
     view = {
-        "version": version(s),
+        "version": version(s, players),
         "status": _status(s),
         "us": us,
         "them": them,
@@ -256,6 +322,8 @@ def board(
         "data": None,
         "ours": None,
         "theirs": None,
+        "pockets": [],
+        "lineups": None,
         "champions": [],
     }
     data_patch = predictor.state.last_patch if predictor else None
@@ -268,6 +336,9 @@ def board(
             if latest and data_patch and order(latest) > order(data_patch)
             else None,
         }
+    lineups = predictor.lineups(players or {}) if predictor else {}
+    if predictor:
+        view["lineups"] = _lineups(predictor, lineups, us, them)
     if game is None:
         return view
     news = news_since(changes or {}, data_patch)
@@ -295,12 +366,19 @@ def board(
         return view
     slot, action = game.next_step
     team = game.drafter(slot)
-    ours = our_panel(s, us, scorer, predictor, odds)
-    theirs = their_panel(s, us, predictor)
+    ours = our_panel(s, us, scorer, predictor, odds, lineups)
+    theirs = their_panel(s, us, predictor, lineups)
     names = sorted(scorer.snapshot.champions) if scorer else []
     used = game.used_champions()
     # For a ban, "locked" means the opponent can't pick it, so banning it would be wasted.
     locked = s.locked_for(team if action.value == "pick" else _other(s, team))
+    if predictor:
+        blocks = predictor.blocks_for(lineups)
+        free = s.available(them, frozenset(blocks.names))
+        view["pockets"] = [
+            asdict(p) | {"role": ROLE_NAMES[p.role]}
+            for p in pockets(blocks, predictor.team_ids.get(them, them), free)
+        ]
     return view | {
         "turn": {"team": team, "kind": action.value, "step": len(game.actions) + 1},
         "ours": asdict(with_news(ours)) if ours else None,

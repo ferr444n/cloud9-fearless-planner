@@ -134,6 +134,12 @@ div.row { border: 1px solid transparent; }
 .facts { grid-column: 1 / -1; padding: 0.35rem 0.7rem 0.6rem 3.5rem; font-size: 0.9rem; }
 .facts li { display: flex; justify-content: space-between; gap: 1rem; }
 .facts b { white-space: nowrap; }
+.stack { display: grid; gap: 1.5rem; min-width: 0; }
+.players summary { cursor: pointer; font-weight: 600; width: max-content; }
+.lineups { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-top: 0.6rem; max-width: 60rem; }
+.lineups fieldset { display: grid; gap: 0.4rem; min-width: 0; margin: 0; padding: 0; border: 0; }
+.lineups legend { padding: 0; margin-bottom: 0.4rem; font-weight: 600; }
+.lineups label { display: grid; grid-template-columns: 5rem minmax(0, 1fr); align-items: center; gap: 0.6rem; color: var(--soft); }
 .method summary { cursor: pointer; font-weight: 600; width: max-content; }
 .method[open] { display: grid; gap: 0.8rem; }
 .method h3 { margin-top: 0.8rem; }
@@ -191,7 +197,7 @@ footer { padding: 1.5rem; color: var(--soft); font-size: 0.8rem; max-width: 80ch
   .board { padding: 1rem; }
   .bar { padding: 0.6rem 1rem; }
   .bar .quiet { margin-left: 0; }
-  .draft, .options, .matchup { grid-template-columns: 1fr; }
+  .draft, .options, .matchup, .lineups { grid-template-columns: minmax(0, 1fr); }
   .caption { padding: 0.15rem 0.25rem; font-size: 0.72rem; }
   .caption b { font-size: 0.75rem; font-stretch: 65%; }
   .caption i { position: static; display: block; }

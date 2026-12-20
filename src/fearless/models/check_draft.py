@@ -26,7 +26,6 @@ from fearless.models import dataset
 from fearless.models.evaluate import metrics, walk_forward_folds
 from fearless.models.win import MIN_PRIOR_GAMES, features_for, fit_final
 from fearless.planner.odds import Pick, draft_odds
-from fearless.planner.roles import RoleModel
 from fearless.planner.scorer import DraftScorer, ScorerWeights, Snapshot
 
 
@@ -47,7 +46,7 @@ def monthly_weights(df: pd.DataFrame, min_train_games: int) -> dict[str, ScorerW
     return out
 
 
-def snapshot(state, game, roles: RoleModel) -> Snapshot:
+def snapshot(state, game) -> Snapshot:
     now, teams = game.started_at, (game.blue_team, game.red_team)
     champions = {c: state.champion(c, now) for c in state.champions_seen()}
     pools = {(t, c): st for t in teams for c, st in state.team_pool(t, now).items()}
@@ -56,23 +55,17 @@ def snapshot(state, game, roles: RoleModel) -> Snapshot:
         elo={t: state.elo(t) for t in teams},
         champions={c: (st.win_rate, st.presence) for c, st in champions.items()},
         pools={k: (st.games, st.win_rate, st.ban_share) for k, st in pools.items()},
-        roles=roles,
+        roles=state.roles,
     )
 
 
 def replay(con: duckdb.DuckDBPyConnection, weights: dict[str, ScorerWeights]) -> pd.DataFrame:
     """One row per test game: blue won, win chance before the draft, after it, its log-odds."""
-    played = defaultdict(list)
-    for game_id, champion, role in con.execute(
-        "select game_id, champion, role from player_games where role is not null"
-    ).fetchall():
-        played[game_id].append((champion, role))
-
     games, steps = load_games(con)
-    roles, locked, rows = RoleModel({}), defaultdict(set), []
+    locked, rows = defaultdict(set), []
     for game, state in iter_with_state(games):
         if game.game_id in weights:
-            scorer = DraftScorer(weights[game.game_id], snapshot(state, game, roles))
+            scorer = DraftScorer(weights[game.game_id], snapshot(state, game))
             free, picks = frozenset(state.champions_seen()) - locked[game.series_id], []
             for s in steps[game.game_id]:
                 if s.champion and s.type == "pick":
@@ -81,8 +74,6 @@ def replay(con: duckdb.DuckDBPyConnection, weights: dict[str, ScorerWeights]) ->
             odds = draft_odds(scorer, game.blue_team, game.red_team, "blue", picks)
             won = float(game.winner == game.blue_team)
             rows.append((game.game_id, won, odds.start, odds.now, odds.log_odds))
-        for champion, role in played[game.game_id]:
-            roles.add(champion, role)
         locked[game.series_id] |= {c for p in game.picks.values() for c in p}
     return pd.DataFrame(rows, columns=["game_id", "won", "start", "now", "log_odds"])
 

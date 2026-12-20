@@ -13,6 +13,7 @@ import duckdb
 from fearless.draft import DRAFT_ORDER
 from fearless.ingest.drafts import SeriesDrafts
 from fearless.ingest.roles import PlayerRole
+from fearless.ingest.stats import FeedStats
 
 SCHEMA = """
 create or replace table series (
@@ -32,6 +33,7 @@ create or replace table games (
     red_team_id varchar,
     first_pick_team_id varchar,
     winner_team_id varchar,
+    ended_at timestamptz,   -- null if the feed doesn't say
     grid_valid boolean,
     status varchar,
     error varchar
@@ -59,6 +61,17 @@ create or replace table player_games (
     role_source varchar,   -- player (usual role) | game | unknown
     primary key (game_id, player_id)
 );
+create or replace table player_stats (
+    game_id varchar,
+    team_id varchar,
+    player_id varchar,
+    kills integer, deaths integer, assists integer, cs integer,
+    damage double, vision double, gold double,
+    gold_15 double,        -- gold earned at 15:00 on the game clock; null if it ended earlier
+    cs_15 double,          -- interpolated between snapshots: approximate
+    primary key (game_id, player_id)
+);
+create or replace table patch_dates (patch varchar primary key, released_at timestamptz);
 """
 
 # Share of each champion's games in each role, over all games with a known role.
@@ -80,6 +93,8 @@ def write(
     teams: list[tuple[str, str]],
     champions: list[tuple[str, str]],
     players: list[PlayerRole] = (),
+    stats: list[FeedStats] = (),
+    dates: dict[str, str] | None = None,
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     best_of = {d.series_id: d.best_of for d in drafts}
@@ -93,6 +108,7 @@ def write(
         )
         for s in series_index
     ]
+    ended = {gid: at for s in stats for gid, at in s.ended.items()}
     game_rows, action_rows = [], []
     for d in drafts:
         for g in d.games:
@@ -108,6 +124,7 @@ def write(
                     m.red_team_id,
                     g.first_pick_team_id,
                     m.winner_team_id,
+                    ended.get(m.game_id),
                     m.valid,
                     g.status.value,
                     g.error,
@@ -155,6 +172,17 @@ def write(
                 for p in players
             ],
         )
+        _insert(
+            con,
+            "player_stats",
+            [
+                (p.game_id, p.team_id, p.player_id, p.kills, p.deaths, p.assists, p.cs,
+                 p.damage, p.vision, p.gold, p.gold_15, p.cs_15)
+                for s in stats
+                for p in s.players
+            ],
+        )  # fmt: skip
+        _insert(con, "patch_dates", sorted((dates or {}).items()))
         con.execute(CHAMPION_ROLES)
         con.execute("commit")
 

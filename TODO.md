@@ -58,9 +58,10 @@ Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). History: [DEVLOG.md]
 - [x] Reasons behind each suggestion, and a win chance for the draft (branch `feat/draft-odds`)
 - [ ] Before the public demo or video: permission for the Cloud9 and JetBrains logos, or leave them out
 - [x] Validation on hidden series and patch-aware pick and ban model (branch `feat/patch-aware`)
-- [ ] Bans without fresh data: try a model trained for old data (it did better in the patch experiment)
 - [ ] Ask the organizers whether newer match data is coming: it ends at patch 16.17
-- [ ] Try features the draft score lacks: matchups, synergy, player on champion (keep only if they pass the check)
+- [x] Patch, player, synergy and opponent features, each tested on its own (branch `feat/player-features`)
+- [ ] Win chance: try a team rating that follows the players (closest to helping, not proven)
+- [ ] Live series: let the models learn from the games already played in it
 - [ ] Accounts also need CSRF protection on the forms
 - [ ] Accounts and permissions, after the UI: coach (tied to one team) and admin (every team against every team)
 
