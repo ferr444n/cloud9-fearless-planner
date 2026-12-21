@@ -90,3 +90,15 @@ def test_a_listed_substitute_is_dropped(extra):
 def test_players_stay_when_they_dont_match_the_draft():
     six = [_player(f"p{c}", c) for c in "UVWXYZ"]
     assert len(starting_five(six, _draft("ABCDE"))) == 6  # no guess: the game is left out later
+
+
+def test_a_confirmed_alias_is_filed_under_the_real_player():
+    from fearless.ingest.aliases import real_player
+    from fearless.ingest.roles import PlayerGame
+    from fearless.ingest.stats import PlayerStats
+
+    seen = real_player(
+        [PlayerGame("g", "t", "123346", "LECTest1"), PlayerGame("g", "t", "9", "Caps")]
+    )
+    assert [(p.player_id, p.player_name) for p in seen] == [("22523", "BrokenBlade"), ("9", "Caps")]
+    assert real_player([PlayerStats("g", "t", "123346", kills=3)])[0].player_id == "22523"

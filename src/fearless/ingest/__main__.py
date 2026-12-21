@@ -16,6 +16,7 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 from fearless.ingest import config
+from fearless.ingest.aliases import real_player
 from fearless.ingest.drafts import GameMeta, SeriesDrafts, build_series
 from fearless.ingest.feed import FeedDrafts, read_feed_drafts
 from fearless.ingest.roles import PlayerGame, assign_roles, read_feed_players, starting_five
@@ -81,6 +82,9 @@ def run(data_dir: Path, out: Path, workers: int) -> tuple[list[SeriesDrafts], Co
             p for ps in pool.map(_scan_players, [j[0] for j in jobs], chunksize=4) for p in ps
         ]
         stats = list(pool.map(_scan_stats, [j[0] for j in jobs], chunksize=4))
+    observed = real_player(observed)
+    for s in stats:
+        s.players = real_player(s.players)
 
     drafts = [build_series(f, games.get(f.series_id, [])) for f in feeds]
     players = assign_roles(starting_five(observed, drafts))

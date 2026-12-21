@@ -3,6 +3,11 @@
 Newest first. Each entry: what was done, what was decided and why, and what's next.
 A new session should read this, then [TODO.md](TODO.md).
 
+## 2026-12-21 (test account): branch `fix/test-account`, from `main`
+
+- GRID recorded G2's top laner on June 7, 2026 as "LECTest1". The user confirmed it was BrokenBlade, so
+  ingestion now files those 5 games under him (`ingest/aliases.py`). Models retrained.
+
 ## 2026-12-20 (players, pairs and habits): branch `feat/player-features`, from `main`
 
 - User's request: features for patch, player, champion pairs and opponent habits, computed only from the

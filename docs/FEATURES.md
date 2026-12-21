@@ -41,12 +41,16 @@ GRID doesn't give roles, so they come from positions on the map. One game can mi
 often swapped lanes in 2025. When later games show a player's real role, the earlier games are filed
 again under it. This also only uses the past.
 
+## Players under another account
+
+GRID recorded BrokenBlade as "LECTest1" for G2's 5 games on June 7, 2026. Ingestion files them under
+BrokenBlade (`ingest/aliases.py`); add a line there only when someone has confirmed who played. Any
+other test account never becomes a team's current player on the board.
+
 ## What GRID doesn't have
 
 - Anything before 2025: "since 2025" is all we know of a player's career.
 - CS at 15 minutes exactly: it's interpolated, and no feature uses it.
-- Who played under the test account "LECTest1" (G2's top laner on June 7, 2026, 5 games). Those games
-  stay apart, and the board shows the team's last real player in that role.
 - Team styles such as engage, poke or scaling: they would need another source, so they're left out.
 
 ## Stored tables
